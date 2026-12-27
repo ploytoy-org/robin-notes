@@ -1,0 +1,20 @@
+{
+  "name": "robin-notes",
+  "id": "org.ploytoy.robinnotes",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": {
+    "windows": "tools/assets/icons/icon_win.png",
+    "macos": "tools/assets/icons/icon_mac.png",
+    "linux": "tools/assets/icons/icon_linux.png"
+  },
+  "theme": "theme.json",
+  "window": {
+    "defaultSize": {
+      "width": 1024,
+      "height": 768
+    }
+  },
+  "rust": "app",
+  "root": "App"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "robin-notes",
+  "cssVars": {
+    "theme": {
+      "radius": "22px"
+    }
+  }
+}

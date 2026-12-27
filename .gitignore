@@ -1,0 +1,31 @@
+logs
+*.log*
+
+# macOS
+**/*.DS_Store
+
+# Build & generated artifacts
+dist
+out
+target
+.nsh
+build_output
+
+# IDE
+**/*.idea
+
+# Local workspace metadata
+.robin
+
+# AI & local scratch
+.github/copilot-instructions.md
+.github/agents
+.github/skills
+.github/instructions
+.cursor
+.claude
+.codex
+.agents
+AGENTS.md
+CLAUDE.md
+.temp/

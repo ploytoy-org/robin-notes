@@ -1,0 +1,76 @@
+*       text    eol=lf
+
+# archives
+*.zip   binary
+*.jar   binary
+*.bat   text    eol=crlf
+*.cmd   text    eol=crlf
+*.7z    binary
+*.rar   binary
+*.tar   binary
+*.gz    binary
+*.bz2   binary
+*.xz    binary
+*.lz    binary
+*.iso   binary
+*.tgz   binary
+*.pkg   binary
+
+# media
+*.mp3   binary
+*.wav   binary
+*.flac  binary
+*.aac   binary
+*.ogg   binary
+*.m4a   binary
+*.mp4   binary
+*.mkv   binary
+*.avi   binary
+*.mov   binary
+*.webm  binary
+
+# binaries
+*.exe   binary
+*.dll   binary
+*.lib   binary
+*.so    binary
+*.dylib binary
+*.bin   binary
+*.msi   binary
+*.deb   binary
+*.rpm   binary
+*.a     binary
+*.o     binary
+
+# images
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.bmp   binary
+*.ico   binary
+*.icns  binary
+*.tif   binary
+*.tiff  binary
+*.webp  binary
+*.svgz  binary
+
+# fonts
+*.eot   binary
+*.otf   binary
+*.ttf   binary
+*.woff  binary
+*.woff2 binary
+
+# documents & databases
+*.pdf   binary
+*.db    binary
+*.sqlite binary
+
+# keys & certs
+*.pem   binary
+*.crt   binary
+*.der   binary
+*.pfx   binary
+*.p12   binary
+*.key   binary

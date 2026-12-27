@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Robin Notes — Origami Robin (Transparent)</title>
+  <g id="robin-bird" stroke-linejoin="round">
+    <!-- Tail (2 clean origami facets + root shadow) -->
+    <polygon points="383,630 223,744 316,729" fill="#637386"/>
+    <polygon points="383,630 316,729 348,724 385,664" fill="#374455"/>
+    <polygon points="383,630 385,664 508,673 465,594" fill="#2A3646"/>
+    <polygon points="383,630 465,594 508,673" fill="#3D4B5D"/>
+
+    <!-- Under-wing shadow strip -->
+    <polygon points="262,637 383,630 465,594" fill="#263242"/>
+
+    <!-- Back & Nape -->
+    <polygon points="569,300 516,383 607,410" fill="#4F5E71"/>
+    <polygon points="516,383 413,477 607,410" fill="#374455"/>
+
+    <!-- Wing (4 clean origami facets + crisp diagonal crease) -->
+    <polygon points="413,477 262,637 486,535" fill="#8290A1"/>
+    <polygon points="413,477 607,410 486,535" fill="#8B98A8"/>
+    <polygon points="607,410 622,487 541,575 486,535" fill="#637285"/>
+    <polygon points="262,637 486,535 541,575 465,594" fill="#5D6C7F"/>
+    <polygon points="262,637 486,535 491,543 295,622" fill="#485668"/>
+
+    <!-- Breast & Belly -->
+    <polygon points="607,410 700,348 682,422" fill="#EC5C3D"/>
+    <polygon points="700,348 734,363 712,431 682,422" fill="#DA4A2F"/>
+    <polygon points="607,410 682,422 712,431 728,516 644,581 622,487" fill="#EE5D39"/>
+    <polygon points="622,487 644,581 508,673 465,594 541,575" fill="#EA5936"/>
+    <polygon points="728,516 652,629 508,673 644,581" fill="#DC4A2F"/>
+
+    <!-- Head & Beak -->
+    <polygon points="569,300 651,264 723,290 739,318 700,348" fill="#4D5C6F"/>
+    <polygon points="569,300 700,348 607,410" fill="#384556"/>
+    <polygon points="739,318 802,339 700,348" fill="#778697"/>
+    <polygon points="700,348 802,339 734,363" fill="#364354"/>
+
+    <!-- Eye -->
+    <circle cx="666" cy="329" r="13" fill="#FFFFFF"/>
+  </g>
+</svg>

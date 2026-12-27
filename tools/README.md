@@ -1,0 +1,40 @@
+# Robin Notes 工具链与打包脚本
+
+项目根目录的 [app_scripts.toml](../app_scripts.toml) 管理常用命令、图标生成和版本发布。
+
+`sh run <cmd>`（Linux / macOS）与 `.\run.cmd <cmd>`（Windows）直接转交 `app-scripts run`。
+
+## 常用命令
+
+| 命令 | 用途 |
+| --- | --- |
+| `sh run doctor` | 检查 NSH、Rust 与移动端原生工程状态 |
+| `sh run dev` / `dev:web` | 启动本机桌面或 Web 开发服务器 |
+| `sh run dev:ios` / `dev:android` | 选择移动设备构建并启动 Debug（`--no-logs` 启动后退出） |
+| `sh run build:ios` / `build:android` | 构建 Release（`--no-install` 仅编译） |
+| `sh run package:ios` / `package:android` | 无需设备，本地导出移动安装包与调试符号 |
+| `sh run package:win` / `package:mac` / `package:linux` / `package:web` | 调用 `nsh-build` 打包桌面或 Web 产物 |
+| `sh run icon` | 从 `tools/assets/icons/` 一次性生成五端图标与默认工作区图标 |
+| `sh run test` / `lint` / `fmt` | 运行测试、Clippy 严格检查与代码格式检查 |
+| `sh run release --dry-run` | 预览版本升级与 `CHANGELOG.md` 变更 |
+
+## 图标源文件（`tools/assets/icons/`）
+
+- `robin_bird.svg` / `robin_bird.png`：纯鸟无背景的原始无损矢量与透明 PNG，方便后续衍生多风格主题图标。
+- `icon.svg` / `icon.png`：默认主图标（A5 暮夜靛蓝 `#1E2736` 底色），`1024×1024` 无透明底。
+- `android/foreground.png`：Android 自适应图标透明前景图层（配合 `background = "#1E2736"` 与单色主题图自动生成）。
+- `mask.png`：桌面与默认工作区圆角遮罩。
+
+更换或微调图标后运行 `sh run icon` 即可同步刷新所有平台资源及 `platform/android/app_scripts.icons.json`。
+
+## 构建与发布脚本（`tools/build/`）
+
+CI（[.github/workflows/release.yml](../.github/workflows/release.yml)）与本地发布均通过 Python 脚本统一编排：
+
+- `python3 tools/build/build.py check [--tag vX.Y.Z]`：校验 `nsh.json`、`Cargo.toml`、`Cargo.lock`、Android Gradle 与 iOS Xcode 版本和构建号一致。
+- `python3 tools/build/build.py package --platform <windows-x64|windows-arm64|linux-x64|apple|android|web> --out artifacts`：按平台执行 NSH `0.11.1` / `nsh-build` 打包。
+- `python3 tools/build/build.py finalize --dir installers [--tag vX.Y.Z]`：校验全部 9 个平台安装包结构与架构，统一重命名并生成 `SHA256SUMS`。
+- `python3 tools/build/changelog.py --tag vX.Y.Z`：基于标准 Conventional Commits（`feat:`、`fix:`、`perf:`、`refactor:`、`docs:`、`revert:` 及 `!` 破坏性变更）生成 GitHub Release 说明。
+- `python3 tools/build/test_build.py`：运行脚本单元测试。
+
+移动端原生工程与签名细节见 [移动端构建指南](mobile.md)。

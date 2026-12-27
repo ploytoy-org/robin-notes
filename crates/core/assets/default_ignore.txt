@@ -1,0 +1,8 @@
+# robin-notes
+.robin
+
+# git
+.git/
+
+# macOS
+**/*.DS_Store

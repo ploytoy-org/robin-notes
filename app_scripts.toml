@@ -1,0 +1,119 @@
+# Robin Notes 的开发、构建、图标与发布配置。所有相对路径以当前目录为基准。
+schema_version = 1
+
+[scripts]
+dev = ["nsh-build", "dev"]
+"dev:win" = ["nsh-build", "dev", "windows"]
+"dev:mac" = ["nsh-build", "dev", "macos"]
+"dev:linux" = ["nsh-build", "dev", "linux"]
+"dev:web" = ["nsh-build", "dev", "web"]
+"dev:ios" = ["nsh-build", "dev", "ios"]
+"dev:android" = ["nsh-build", "dev", "android"]
+"init:ios" = ["nsh-build", "init", "ios"]
+"init:android" = ["nsh-build", "init", "android"]
+doctor = ["nsh-build", "doctor"]
+upgrade = ["nsh-build", "upgrade"]
+
+build = ["nsh-build", "build"]
+"build:win" = ["nsh-build", "build", "windows"]
+"build:mac" = ["nsh-build", "build", "macos"]
+"build:linux" = ["nsh-build", "build", "linux"]
+"build:web" = ["nsh-build", "build", "web"]
+"build:ios" = ["nsh-build", "build", "ios"]
+"build:android" = ["nsh-build", "build", "android"]
+
+package = ["nsh-build", "package"]
+"package:win" = ["nsh-build", "package", "windows"]
+"package:mac" = ["nsh-build", "package", "macos"]
+"package:linux" = ["nsh-build", "package", "linux"]
+"package:web" = ["nsh-build", "package", "web"]
+"package:ios" = ["nsh-build", "package", "ios"]
+"package:android" = ["nsh-build", "package", "android"]
+
+test = ["cargo", "test", "--workspace"]
+lint = ["cargo", "clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]
+fmt = ["cargo", "fmt", "--all", "--", "--check"]
+
+# app-scripts run icon 直接调用内置模块，无需 scripts.icon。
+[icon.common]
+icon = "tools/assets/icons/icon.png"
+mask_path = "tools/assets/icons/mask.png"
+
+[icon.common.transform]
+default_mask = false
+resize = { width = 1024, height = 1024 }
+
+[[icon.outputs]]
+name = "default_workspace"
+type = "custom"
+output_path = "crates/core/assets/default_workspace/assets/images/icon.png"
+transform = { default_mask = true }
+
+# NSH 根据 nsh.json 的 icon 配置将平台 PNG 转为 ICO、ICNS 和 Linux 图标。
+[[icon.outputs]]
+name = "windows"
+type = "custom"
+output_path = "tools/assets/icons/icon_win.png"
+transform = { default_mask = true }
+
+[[icon.outputs]]
+name = "macos"
+type = "custom"
+output_path = "tools/assets/icons/icon_mac.png"
+transform = { default_mask = true, blank_size = 100 }
+
+[[icon.outputs]]
+name = "linux"
+type = "custom"
+output_path = "tools/assets/icons/icon_linux.png"
+transform = { default_mask = true }
+
+[[icon.outputs]]
+name = "android"
+type = "android"
+output_path = "tools/assets/icons/icon_android.png"
+project_path = "platform/android"
+
+[icon.outputs.android]
+mode = "adaptive"
+foreground_inset = 0.0
+foreground = "tools/assets/icons/android/foreground.png"
+background = "#1E2736"
+monochrome = true
+
+[[icon.outputs]]
+name = "ios"
+type = "ios"
+output_path = "tools/assets/icons/icon_ios.png"
+project_path = "platform/ios"
+
+[icon.outputs.ios]
+asset_catalog = "App/Assets.xcassets"
+app_icon = "AppIcon"
+
+# 仅 run release 使用。采用标准 Conventional Commits 类型解析（不含 emoji）。
+[release]
+tag_prefix = "v"
+initial_version = "0.1.0"
+treat_major_zero_as_stable = false
+groups = [
+  { section = "Features", types = ["feat"], increment = "minor" },
+  { section = "Fixes", types = ["fix"], increment = "patch" },
+  { section = "Performance", types = ["perf"], increment = "patch" },
+  { section = "Refactoring", types = ["refactor"], increment = "patch" },
+  { section = "Documentation", types = ["docs"], increment = "patch" },
+  { section = "Styling", types = ["style"], increment = "patch" },
+  { section = "Reverts", types = ["revert"], increment = "patch" },
+  { section = "Tests", types = ["test"], increment = "none" },
+  { section = "Other", types = ["build", "chore", "ci"], increment = "none", hidden = true },
+]
+
+[release.changelog]
+path = "CHANGELOG.md"
+header = "# Changelog\n"
+
+# 根 workspace 成员均继承 workspace.package.version。
+[[release.projects]]
+name = "rust"
+path = "."
+package_type = "cargo"

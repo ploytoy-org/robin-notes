@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: robin-notes-release-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: 校验版本与构建脚本
+        run: |
+          python3 tools/build/test_build.py
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            python3 tools/build/build.py check --tag "$GITHUB_REF_NAME"
+          else
+            python3 tools/build/build.py check
+          fi
+          cargo metadata --locked --no-deps --format-version 1 > /dev/null
+
+  build:
+    needs: validate
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: android, runner: ubuntu-24.04 }
+          - { platform: apple, runner: macos-26 }
+          - { platform: windows-x64, runner: windows-2025 }
+          - { platform: windows-arm64, runner: windows-11-arm }
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTUP_TOOLCHAIN: nightly
+      CARGO_INCREMENTAL: '0'
+      CARGO_NET_RETRY: '5'
+      NSH_BUILD_REV: 17cd57fec5d1d783542cdfa3f27a820148dadbbf
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: 安装 Rust 和 NSH 0.11.1
+        run: |
+          if [[ "$RUNNER_OS-$RUNNER_ARCH" == Windows-ARM64 ]]; then
+            rustup set default-host aarch64-pc-windows-msvc
+          fi
+          rustup toolchain install nightly --profile minimal
+          rustc -Vv
+          bash tools/install-nsh.sh
+
+      - name: 安装 nsh-build
+        if: matrix.platform == 'android' || matrix.platform == 'apple'
+        run: cargo install --locked --git https://github.com/ploytoy-org/nsh-build.git --rev "$NSH_BUILD_REV" nsh-build
+
+      - uses: actions/setup-java@v5
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: 安装 Android SDK 和目标架构
+        if: matrix.platform == 'android'
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.0.12077973'
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+      - name: 安装 iOS 目标架构
+        if: matrix.platform == 'apple'
+        run: |
+          xcodebuild -version
+          rustup target add aarch64-apple-ios
+
+      - name: 安装 Linux 桌面依赖
+        if: matrix.platform == 'linux-x64'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang libclang-dev libgtk-4-dev libwebkitgtk-6.0-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libasound2-dev
+
+      - name: 执行跨平台打包（tools/build/build.py）
+        env:
+          NSH_ANDROID_KEYSTORE_BASE64: ${{ github.event_name == 'push' && secrets.NSH_ANDROID_KEYSTORE_BASE64 || '' }}
+          NSH_ANDROID_STORE_PASSWORD: ${{ github.event_name == 'push' && secrets.NSH_ANDROID_STORE_PASSWORD || '' }}
+          NSH_ANDROID_KEY_ALIAS: ${{ github.event_name == 'push' && secrets.NSH_ANDROID_KEY_ALIAS || '' }}
+          NSH_ANDROID_KEY_PASSWORD: ${{ github.event_name == 'push' && secrets.NSH_ANDROID_KEY_PASSWORD || '' }}
+        run: python3 tools/build/build.py package --platform "${{ matrix.platform }}" --out artifacts
+
+      - name: 单独保留 Android AAB 与调试符号
+        if: matrix.platform == 'android'
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-extra
+          path: |
+            dist/android/*/app-release.aab
+            dist/android/*/native-debug-symbols.zip
+          retention-days: 7
+          overwrite: true
+          compression-level: 0
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: robin-notes-${{ matrix.platform }}
+          path: artifacts/
+          overwrite: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: robin-notes-*
+          path: installers
+          merge-multiple: true
+      - name: 校验九个安装包并生成 SHA256SUMS
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF_TYPE" == tag ]]; then
+            python3 tools/build/build.py finalize --dir installers --tag "$GITHUB_REF_NAME"
+          else
+            python3 tools/build/build.py finalize --dir installers
+          fi
+      - name: 解析标准提交历史生成发布说明
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: python3 tools/build/changelog.py --tag "$GITHUB_REF_NAME" > installers/RELEASE_NOTES.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: verified-installers
+          path: installers/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: verified-installers
+          path: installers
+      - name: 创建 GitHub Release 并上传安装包
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd installers
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Robin Notes $GITHUB_REF_NAME" \
+            --notes-file RELEASE_NOTES.md \
+            robin-notes-* SHA256SUMS

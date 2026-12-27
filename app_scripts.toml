@@ -76,9 +76,9 @@ project_path = "platform/android"
 
 [icon.outputs.android]
 mode = "adaptive"
-foreground_inset = 0.0
+foreground_inset = 0.04
 foreground = "tools/assets/icons/android/foreground.png"
-background = "#1E2736"
+background = "#F3EDE2"
 monochrome = true
 
 [[icon.outputs]]

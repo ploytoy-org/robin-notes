@@ -20,9 +20,10 @@
 
 ## 图标源文件（`tools/assets/icons/`）
 
-- `robin_bird.svg` / `robin_bird.png`：纯鸟无背景的原始无损矢量与透明 PNG，方便后续衍生多风格主题图标。
-- `icon.svg` / `icon.png`：默认主图标（A5 暮夜靛蓝 `#1E2736` 底色），`1024×1024` 无透明底。
-- `android/foreground.png`：Android 自适应图标透明前景图层（配合 `background = "#1E2736"` 与单色主题图自动生成）。
+- `robin_bird_dark.svg`：深炭黑折纸鸟身无损矢量（透明底，适配浅色系背景与衍生主题图标）。
+- `robin_bird_light.svg`：冷月银白折纸鸟身无损矢量（透明底，适配深色系背景与暗色模式图标）。
+- `icon.svg` / `icon.png`：默认主图标（暖纸白 `#F3EDE2` 底色 + 深炭黑鸟身），`1024×1024` 无透明底。
+- `android/foreground.png`：Android 自适应图标透明前景图层（配合 `background = "#F3EDE2"` 与单色主题图自动生成）。
 - `mask.png`：桌面与默认工作区圆角遮罩。
 
 更换或微调图标后运行 `sh run icon` 即可同步刷新所有平台资源及 `platform/android/app_scripts.icons.json`。

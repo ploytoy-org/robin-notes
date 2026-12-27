@@ -1,41 +1,41 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <title>Robin Notes — App Icon (Midnight Indigo A5)</title>
-  <rect width="1024" height="1024" fill="#1E2736"/>
-  <g id="robin-bird" stroke-linejoin="round">
-    <!-- Tail (2 clean origami facets + root shadow) -->
-    <polygon points="383,630 223,744 316,729" fill="#637386"/>
-    <polygon points="383,630 316,729 348,724 385,664" fill="#374455"/>
-    <polygon points="383,630 385,664 508,673 465,594" fill="#2A3646"/>
-    <polygon points="383,630 465,594 508,673" fill="#3D4B5D"/>
+  <title>Robin Notes — App Icon (Warm Paper #F3EDE2)</title>
+  <rect width="1024" height="1024" fill="#F3EDE2"/>
+  <g id="robin-bird-dark" stroke-linejoin="round">
+    <!-- Tail -->
+    <polygon points="365,647 183,776 289,759" fill="#4C596B"/>
+    <polygon points="365,647 289,759 325,754 367,685" fill="#242C3A"/>
+    <polygon points="365,647 367,685 507,696 458,605" fill="#1E2633"/>
+    <polygon points="365,647 458,605 507,696" fill="#2B3444"/>
 
     <!-- Under-wing shadow strip -->
-    <polygon points="262,637 383,630 465,594" fill="#263242"/>
+    <polygon points="227,655 365,647 458,605" fill="#1B222D"/>
 
     <!-- Back & Nape -->
-    <polygon points="569,300 516,383 607,410" fill="#4F5E71"/>
-    <polygon points="516,383 413,477 607,410" fill="#374455"/>
+    <polygon points="577,270 517,365 620,396" fill="#323C4C"/>
+    <polygon points="517,365 399,472 620,396" fill="#232B38"/>
 
-    <!-- Wing (4 clean origami facets + crisp diagonal crease) -->
-    <polygon points="413,477 262,637 486,535" fill="#8290A1"/>
-    <polygon points="413,477 607,410 486,535" fill="#8B98A8"/>
-    <polygon points="607,410 622,487 541,575 486,535" fill="#637285"/>
-    <polygon points="262,637 486,535 541,575 465,594" fill="#5D6C7F"/>
-    <polygon points="262,637 486,535 491,543 295,622" fill="#485668"/>
+    <!-- Wing -->
+    <polygon points="399,472 227,655 482,538" fill="#647284"/>
+    <polygon points="399,472 620,396 482,538" fill="#738194"/>
+    <polygon points="620,396 637,484 545,584 482,538" fill="#485466"/>
+    <polygon points="227,655 482,538 545,584 458,605" fill="#3B4657"/>
+    <polygon points="227,655 482,538 488,547 265,637" fill="#2C3544"/>
 
     <!-- Breast & Belly -->
-    <polygon points="607,410 700,348 682,422" fill="#EC5C3D"/>
-    <polygon points="700,348 734,363 712,431 682,422" fill="#DA4A2F"/>
-    <polygon points="607,410 682,422 712,431 728,516 644,581 622,487" fill="#EE5D39"/>
-    <polygon points="622,487 644,581 508,673 465,594 541,575" fill="#EA5936"/>
-    <polygon points="728,516 652,629 508,673 644,581" fill="#DC4A2F"/>
+    <polygon points="620,396 726,325 706,409" fill="#EA5A3A"/>
+    <polygon points="726,325 765,342 740,420 706,409" fill="#D24328"/>
+    <polygon points="620,396 706,409 740,420 758,517 662,591 637,484" fill="#EE5B36"/>
+    <polygon points="637,484 662,591 507,696 458,605 545,584" fill="#E65633"/>
+    <polygon points="758,517 672,645 507,696 662,591" fill="#D24328"/>
 
     <!-- Head & Beak -->
-    <polygon points="569,300 651,264 723,290 739,318 700,348" fill="#4D5C6F"/>
-    <polygon points="569,300 700,348 607,410" fill="#384556"/>
-    <polygon points="739,318 802,339 700,348" fill="#778697"/>
-    <polygon points="700,348 802,339 734,363" fill="#364354"/>
+    <polygon points="577,270 670,229 753,259 771,291 726,325" fill="#2E3746"/>
+    <polygon points="577,270 726,325 620,396" fill="#1F2734"/>
+    <polygon points="771,291 843,315 726,325" fill="#4E5B6E"/>
+    <polygon points="726,325 843,315 765,342" fill="#1C2330"/>
 
     <!-- Eye -->
-    <circle cx="666" cy="329" r="13" fill="#FFFFFF"/>
+    <circle cx="688" cy="303" r="15" fill="#FFFFFF"/>
   </g>
 </svg>

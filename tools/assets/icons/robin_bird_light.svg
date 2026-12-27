@@ -1,40 +1,46 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <title>Robin Notes — Origami Robin (Moonlit White Bird, Transparent)</title>
-  <g id="robin-bird-light" stroke-linejoin="round">
-    <!-- Tail -->
-    <polygon points="365,647 183,776 289,759" fill="#C8D4E3"/>
-    <polygon points="365,647 289,759 325,754 367,685" fill="#7F90A5"/>
-    <polygon points="365,647 367,685 507,696 458,605" fill="#66768C"/>
-    <polygon points="365,647 458,605 507,696" fill="#8394AA"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<title>知更笔记 · F9 · 长羽 · 墨羽</title>
 
-    <!-- Under-wing shadow strip -->
-    <polygon points="227,655 365,647 458,605" fill="#5B6B80"/>
-
-    <!-- Back & Nape -->
-    <polygon points="577,270 517,365 620,396" fill="#BAC7D8"/>
-    <polygon points="517,365 399,472 620,396" fill="#8A9AAF"/>
-
-    <!-- Wing -->
-    <polygon points="399,472 227,655 482,538" fill="#E6EDF5"/>
-    <polygon points="399,472 620,396 482,538" fill="#F2F6FA"/>
-    <polygon points="620,396 637,484 545,584 482,538" fill="#B8C6D6"/>
-    <polygon points="227,655 482,538 545,584 458,605" fill="#96A6BA"/>
-    <polygon points="227,655 482,538 488,547 265,637" fill="#75869C"/>
-
-    <!-- Breast & Belly -->
-    <polygon points="620,396 726,325 706,409" fill="#F26241"/>
-    <polygon points="726,325 765,342 740,420 706,409" fill="#DA492D"/>
-    <polygon points="620,396 706,409 740,420 758,517 662,591 637,484" fill="#F5643F"/>
-    <polygon points="637,484 662,591 507,696 458,605 545,584" fill="#EE5E3A"/>
-    <polygon points="758,517 672,645 507,696 662,591" fill="#DA492D"/>
-
-    <!-- Head & Beak -->
-    <polygon points="577,270 670,229 753,259 771,291 726,325" fill="#CDD8E6"/>
-    <polygon points="577,270 726,325 620,396" fill="#9EADC0"/>
-    <polygon points="771,291 843,315 726,325" fill="#E9EFF6"/>
-    <polygon points="726,325 843,315 765,342" fill="#7B8C9F"/>
-
-    <!-- Eye -->
-    <circle cx="688" cy="303" r="15" fill="#18202C"/>
-  </g>
+<g id="composition" transform="translate(-10 33)">
+<g id="ink">
+<path fill="#8394AA" d="M696 698 C638 707 579 728 599 736 C629 748 722 704 798 743 C737 726 661 767 594 757 C541 749 554 707 696 698Z"/>
+</g>
+<g id="robin">
+<path fill="#C8D4E3" d="M344,596 146,700 257,708Z"/>
+<path fill="#7F90A5" d="M344,596 257,708 296,709 339,638Z"/>
+<path fill="#66768C" d="M344,596 339,638 463,691 416,587Z"/>
+<path fill="#8394AA" d="M344,596 416,587 463,691Z"/>
+<path fill="#5B6B80" d="M197,583 344,596 416,587Z"/>
+<path fill="#BAC7D8" d="M540,233 481,322 563,380Z"/>
+<path fill="#8A9AAF" d="M481,322 348,403 563,380Z"/>
+<path fill="#E6EDF5" d="M348,403 197,583 435,499Z"/>
+<path fill="#F2F6FA" d="M348,403 563,380 435,499Z"/>
+<path fill="#B8C6D6" d="M563,380 584,477 500,567 435,499Z"/>
+<path fill="#96A6BA" d="M197,583 435,499 500,567 416,587Z"/>
+<path fill="#75869C" d="M197,583 435,499 441,513 238,577Z"/>
+<path fill="#F26241" d="M563,380 690,362 662,423Z"/>
+<path fill="#DA492D" d="M690,362 714,397 673,451 662,423Z"/>
+<path fill="#F5643F" d="M563,380 662,423 673,451 666,550 561,611 584,477Z"/>
+<path fill="#EE5E3A" d="M584,477 561,611 463,691 416,587 500,567Z"/>
+<path fill="#DA492D" d="M666,550 584,650 463,691 561,611Z"/>
+<path fill="#CDD8E6" d="M540,233 647,219 730,276 742,325 690,362Z"/>
+<path fill="#9EADC0" d="M540,233 690,362 563,380Z"/><circle cx="669" cy="316" r="16" fill="#18202C"/>
+<path fill="#7B8C9F" d="M690 362 776 424 714 397Z"/>
+</g>
+<g id="feather">
+<g id="long-vane" transform="translate(6 -2)">
+<path fill="#9EADC0" d="M877 158 910 222 904 287 880 315 901 301 887 357 857 378 878 375 851 430 822 452 843 447 816 499 761 547 732 492 733 444 752 458 744 425 758 373 779 392 764 337 773 287 793 306 777 266 800 214Z"/>
+<path fill="#BBC9DB" d="M877 158 800 214 777 266 830 322Z"/>
+<path fill="#DCE5F2" d="M877 158 910 222 904 287 880 315 901 301 887 357 857 378 878 375 851 430 822 452 843 447 816 499 761 547 782 401 830 275Z"/>
+<path fill="#F3F7FD" d="M877 158 910 222 904 287 830 322Z"/>
+<path fill="#BBC9DB" d="M830 322 851 430 822 452 843 447 816 499 761 547 782 401Z"/>
+<path fill="#BBC9DB" d="M764 337 790 393 752 458 744 425 758 373 779 392Z"/>
+</g>
+<path fill="#9EADC0" d="M796 363 C766 463 738 610 696 698 C704 612 742 451 778 354Z"/>
+<path fill="#F38054" d="M883 156 C818 287 766 463 696 698 C738 508 787 304 883 156Z"/>
+</g>
+<g id="upper-beak">
+<path fill="#E9EFF6" d="M742 325 799 410 690 362Z"/>
+</g>
+</g>
 </svg>

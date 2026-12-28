@@ -9,8 +9,22 @@ publish = false
 
 [dependencies]
 nsh-core = "0.11.1"
-nsh-components = { git = "https://github.com/ploytoy-org/nsh-components.git", tag = "v0.1.0" }
+nsh-components = { git = "https://github.com/ploytoy-org/nsh-components", branch = "main" }
 log = "0.4"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = "0.4"
+uuid = { version = "1.18", features = ["v4"] }
+regex = "1.12"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 robin-notes-core = { path = "../crates/core" }
+tokio = { version = "1.52", features = ["rt-multi-thread", "sync"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+robin-notes-utils = { path = "../crates/utils" }
+
+[dev-dependencies]
+nsh-engine = { version = "0.11.1", default-features = false }
+nsh-testing = { version = "0.11.1", default-features = false }
+tempfile = "3.27"

@@ -59,7 +59,9 @@ fn mobile_note_list_model(
                 t(locale, "查看详情", "Details"),
                 t(locale, "删除", "Delete"),
             ]);
-        row.kind = nsh_components::ui::ListKind::Navigation;
+        if !entry.kind.is_dir() || explorer_mode == MobileExplorerMode::Layered {
+            row.kind = ui::ListKind::Navigation;
+        }
         row.checked = selected.contains(&entry.path);
         row.selectable = multi_select;
         section = section.row(row);
@@ -68,12 +70,252 @@ fn mobile_note_list_model(
         sections: vec![section],
         selected: selected.clone(),
         editing: multi_select,
-        bottom_clearance: if multi_select { 0 } else { 160 },
+        bottom_clearance: if multi_select { 100 } else { 160 },
         ..ListModel::default()
     }
 }
 
-fn confirm_mobile_delete(app: AppState, ws_id: String, paths: Vec<String>) {
+/// 每层只高亮下一页的入口。侧滑取消不会改变页面栈。
+fn opened_note_row<'a>(
+    dir: &str,
+    stack: &'a [String],
+    document: Option<&'a str>,
+) -> Option<&'a str> {
+    let depth = if dir.is_empty() {
+        0
+    } else {
+        stack.iter().position(|p| p == dir)? + 1
+    };
+    stack.get(depth).map(String::as_str).or(document)
+}
+
+fn selection_title(locale: crate::i18n::Locale, name: &str, count: usize) -> String {
+    if count == 0 {
+        name.to_owned()
+    } else if locale.is_zh() {
+        format!("已选定 {count} 项")
+    } else {
+        format!("{count} Selected")
+    }
+}
+
+fn note_selection_menu(locale: crate::i18n::Locale, count: usize) -> Vec<DropdownItem> {
+    if count != 1 {
+        return Vec::new();
+    }
+    vec![
+        DropdownItem::new("rename", t(locale, "重命名", "Rename")),
+        DropdownItem::new("details", t(locale, "查看详情", "Details")),
+    ]
+}
+
+fn note_selection_actions(
+    app: AppState,
+    window: String,
+    workspace: String,
+    multi_select: Signal<bool>,
+    selected: Signal<BTreeSet<String>>,
+) -> impl IntoElement {
+    let l = app.locale();
+    let glass = ui::ios_glass_available();
+    let done = move || {
+        multi_select.set(false);
+        selected.set(BTreeSet::new());
+    };
+    let delete_ws = workspace.clone();
+    let menu = dynamic(move || {
+        let items = note_selection_menu(l, selected.with(BTreeSet::len));
+        let disabled = items.is_empty();
+        let win = window.clone();
+        let ws = workspace.clone();
+        ui::dropdown()
+            .label(t(l, "更多操作", "More Actions"))
+            .disabled(disabled)
+            .native(Some(true))
+            .trigger(ui::system_button_with_size(
+                if cfg!(target_os = "ios") {
+                    ""
+                } else {
+                    t(l, "更多", "More")
+                },
+                ui::SystemButtonStyle::Glass,
+                disabled,
+                (48., 48.),
+                Some("ellipsis"),
+                || {},
+            ))
+            .items(items)
+            .on_select(move |id: &SharedString| {
+                let paths = selected.get_untracked();
+                let Some(path) = paths.first().filter(|_| paths.len() == 1) else {
+                    return;
+                };
+                let req = match id.as_str() {
+                    "rename" => ModalRequest::RenameEntry {
+                        workspace_id: ws.clone(),
+                        rel_path: path.clone(),
+                    },
+                    "details" => ModalRequest::EntryDetails {
+                        workspace_id: ws.clone(),
+                        rel_path: path.clone(),
+                    },
+                    _ => return,
+                };
+                app.open_modal(win.clone(), req);
+                done();
+            })
+    });
+    let delete = dynamic(move || {
+        let ws = delete_ws.clone();
+        ui::system_button_with_size(
+            if cfg!(target_os = "ios") {
+                ""
+            } else {
+                t(l, "删除", "Delete")
+            },
+            ui::SystemButtonStyle::DestructiveGlass,
+            selected.with(BTreeSet::is_empty),
+            (48., 48.),
+            Some("trash"),
+            move || {
+                let paths = selected.get_untracked();
+                if !paths.is_empty() {
+                    confirm_mobile_delete(app, ws.clone(), paths.into_iter().collect(), done);
+                }
+            },
+        )
+    });
+    if glass {
+        // 两个按钮分别定位，中间区域保留列表的滚动和点按。
+        view()
+            .absolute()
+            .left(px(0.))
+            .right(px(0.))
+            .bottom(px(12.))
+            .mb_safe_area()
+            .h(px(48.))
+            .pointer_events(PointerEvents::BoxNone)
+            .child(view().absolute().bottom(px(0.)).left(px(20.)).child(menu))
+            .child(
+                view()
+                    .absolute()
+                    .bottom(px(0.))
+                    .right(px(20.))
+                    .child(delete),
+            )
+            .into_element()
+    } else {
+        view()
+            .flex_row()
+            .justify_between()
+            .px_4()
+            .py_1()
+            .pb_safe_area()
+            .bg(|| app_theme().card)
+            .border_t_1()
+            .border_color(|| app_theme().border)
+            .child(menu)
+            .child(delete)
+            .into_element()
+    }
+}
+
+/// 从笔记列表推入文档，保留列表实例和原生返回手势。
+fn native_document_page(app: AppState, window: String, id: String) -> impl IntoElement {
+    let l = app.locale();
+    let title_id = id.clone();
+    let menu_id = id.clone();
+    let body = if app.documents.with_untracked(|docs| {
+        docs.get(&id)
+            .is_some_and(|doc| doc.kind == EntryKind::Image)
+    }) {
+        media_viewer(app, id).into_element()
+    } else {
+        editor_surface(app, id, false).into_element()
+    };
+    nav_page()
+        .title(move || {
+            SharedString::from(app.documents.with(|docs| {
+                docs.get(&title_id)
+                    .map(|d| {
+                        if d.is_dirty() {
+                            format!("{} ●", d.title)
+                        } else {
+                            d.title.clone()
+                        }
+                    })
+                    .unwrap_or_default()
+            }))
+        })
+        .on_dismiss(move || app.mobile_active_doc_id.set(None))
+        .header_right_items(move || {
+            let mut buttons = Vec::new();
+            let mut items = Vec::new();
+            app.documents.with(|docs| {
+                let Some(doc) = docs.get(&menu_id) else {
+                    return;
+                };
+                if doc.kind == EntryKind::Markdown {
+                    let save = menu_id.clone();
+                    let toggle = menu_id.clone();
+                    let preview = doc.view_mode == EditorViewMode::Preview;
+                    let save_doc = move || {
+                        let _ = app.save_document(&save);
+                    };
+                    if doc.is_dirty() {
+                        buttons
+                            .push(HeaderItem::new(t(l, "保存", "Save")).on_press(save_doc.clone()));
+                    }
+                    items.push(Menu::new(t(l, "保存", "Save")).on_select(save_doc));
+                    buttons.push(
+                        HeaderItem::new(if preview {
+                            t(l, "源码", "Source")
+                        } else {
+                            t(l, "预览", "Preview")
+                        })
+                        .on_press(move || {
+                            app.set_document_view_mode(
+                                &toggle,
+                                if preview {
+                                    EditorViewMode::Source
+                                } else {
+                                    EditorViewMode::Preview
+                                },
+                            )
+                        }),
+                    );
+                }
+                let win = window.clone();
+                let ws = doc.workspace_id.clone();
+                let path = doc.rel_path.clone();
+                items.push(
+                    Menu::new(t(l, "文件属性详情", "File Details")).on_select(move || {
+                        app.open_modal(
+                            win.clone(),
+                            ModalRequest::EntryDetails {
+                                workspace_id: ws.clone(),
+                                rel_path: path.clone(),
+                            },
+                        );
+                    }),
+                );
+            });
+            items.push(Menu::new(t(l, "应用设置", "Settings")).on_select(move || {
+                app.mobile_active_doc_id.set(None);
+                app.mobile_active_tab.set(MobileNavTabId::Settings);
+            }));
+            buttons.push(HeaderItem::symbol("ellipsis").menu(items));
+            buttons
+        })
+        .child(view().flex_1().pb_safe_area().child(body))
+}
+
+fn confirm_mobile_delete(
+    app: AppState,
+    ws_id: String,
+    paths: Vec<String>,
+    on_delete: impl FnOnce() + 'static,
+) {
     let locale = app.locale();
     let count = paths.len();
     let desc = if count == 1 {
@@ -95,6 +337,7 @@ fn confirm_mobile_delete(app: AppState, ws_id: String, paths: Vec<String>) {
         if let Ok(ans) = ui::show_native_dialog(opts).await
             && ans.action.as_deref() == Some("delete")
         {
+            on_delete();
             app.remove_file_entries(&ws_id, &paths);
         }
     });
@@ -273,306 +516,278 @@ fn render_notes_tab(
     multi_select: Signal<bool>,
     grouped: Signal<bool>,
 ) -> impl IntoElement {
-    nav_stack().flex_1().child(each(
-        move || {
-            let mut paths = vec![String::new()];
-            if app.ui_prefs.with(|p| p.mobile_explorer_mode) == MobileExplorerMode::Layered {
-                paths.extend(app.mobile_folder_stack.get());
-            }
-            paths
-        },
-        |path| path.clone(),
-        move |path, _| {
-            let window_id = window_id.clone();
-            let selected_paths = signal(BTreeSet::<String>::new());
-
-            dynamic(move || {
-                let locale = app.locale();
-                let active_ws = app.workspace_for_window(&window_id);
-                let all_workspaces = app.workspaces.get();
-                let explorer_mode = app.ui_prefs.with(|p| p.mobile_explorer_mode);
-
-                let cur_dir = path.get();
-                let dismiss_dir = cur_dir.clone();
-                let is_multi = multi_select.get();
-                let selected = selected_paths.get();
-                let sort_mode = app.explorer_sort.get();
-                let folders_first = app.ui_prefs.with(|p| p.folders_first);
-                let by_date = grouped.get() && explorer_mode == MobileExplorerMode::Layered;
-
-                if let Some(ws) = &active_ws {
-                    app.ensure_file_tree(&ws.id);
+    let editor_window = window_id.clone();
+    let opened_document = computed(move || {
+        if !cfg!(target_os = "ios") {
+            return None;
+        }
+        let id = app.mobile_active_doc_id.get()?;
+        app.documents
+            .with(|docs| docs.get(&id).map(|doc| doc.rel_path.clone()))
+    });
+    nav_stack()
+        .flex_1()
+        .child(each(
+            move || {
+                let mut paths = vec![String::new()];
+                if app.ui_prefs.with(|p| p.mobile_explorer_mode) == MobileExplorerMode::Layered {
+                    paths.extend(app.mobile_folder_stack.get());
                 }
+                paths
+            },
+            |path| path.clone(),
+            move |path, _| {
+                let window_id = window_id.clone();
+                let selected_paths = signal(BTreeSet::<String>::new());
+                let selecting = computed(move || {
+                    multi_select.get()
+                        && (app.ui_prefs.with(|p| p.mobile_explorer_mode)
+                            == MobileExplorerMode::Tree
+                            || app.mobile_folder_stack.with(|stack| {
+                                stack.last().map(String::as_str).unwrap_or("") == path.get()
+                            }))
+                });
 
-                let ws_label = active_ws
-                    .as_ref()
-                    .map(|w| w.display_name.clone())
-                    .unwrap_or_else(|| t(locale, "选择工作区", "Select Workspace").to_string());
+                dynamic(move || {
+                    let locale = app.locale();
+                    let active_ws = app.workspace_for_window(&window_id);
+                    let all_workspaces = app.workspaces.get();
+                    let explorer_mode = app.ui_prefs.with(|p| p.mobile_explorer_mode);
 
-                // 左上角工作区快速切换与管理下拉菜单（根目录展示；逐层子目录展示 ‹ 返回）
+                    let cur_dir = path.get();
+                    let dismiss_dir = cur_dir.clone();
+                    let is_multi = selecting.get_untracked();
+                    let sort_mode = app.explorer_sort.get();
+                    let folders_first = app.ui_prefs.with(|p| p.folders_first);
+                    let by_date = grouped.get() && explorer_mode == MobileExplorerMode::Layered;
 
-                let manage = {
-                    let win = window_id.clone();
-                    move || {
-                        if app
-                            .ui_prefs
-                            .with_untracked(|p| p.mobile_nav.is_pinned(MobileNavTabId::Workspaces))
-                        {
-                            app.mobile_active_tab.set(MobileNavTabId::Workspaces)
-                        } else {
-                            app.open_modal(win.clone(), ModalRequest::WorkspaceManager);
+                    if let Some(ws) = &active_ws {
+                        app.ensure_file_tree(&ws.id);
+                    }
+
+                    let ws_label = active_ws
+                        .as_ref()
+                        .map(|w| w.display_name.clone())
+                        .unwrap_or_else(|| t(locale, "选择工作区", "Select Workspace").to_string());
+
+                    // 左上角工作区快速切换与管理下拉菜单（根目录展示；逐层子目录展示 ‹ 返回）
+
+                    let manage = {
+                        let win = window_id.clone();
+                        move || {
+                            if app.ui_prefs.with_untracked(|p| {
+                                p.mobile_nav.is_pinned(MobileNavTabId::Workspaces)
+                            }) {
+                                app.mobile_active_tab.set(MobileNavTabId::Workspaces)
+                            } else {
+                                app.open_modal(win.clone(), ModalRequest::WorkspaceManager);
+                            }
+                        }
+                    };
+                    let current = active_ws.as_ref().map(|w| w.id.clone());
+                    let refresh = current.clone();
+                    let mut workspaces = vec![
+                        Menu::new(t(locale, "刷新当前工作区", "Refresh Workspace")).on_select(
+                            move || {
+                                if let Some(id) = &refresh {
+                                    app.refresh_file_tree(id);
+                                }
+                            },
+                        ),
+                        Menu::new(t(locale, "工作区管理", "Manage Workspaces"))
+                            .on_select(manage.clone()),
+                    ];
+                    if !all_workspaces.is_empty() {
+                        workspaces.push(Menu::separator());
+                    }
+                    for ws in all_workspaces {
+                        let win = window_id.clone();
+                        workspaces.push(
+                            Menu::new(ws.display_name)
+                                .checked(current.as_ref() == Some(&ws.id))
+                                .on_select(move || {
+                                    app.mobile_folder_stack.set(vec![]);
+                                    let _ = app.open_workspace_in_window(&win, &ws.id);
+                                }),
+                        );
+                    }
+                    let left = if cur_dir.is_empty() {
+                        vec![
+                            HeaderItem::symbol_title("chevron.down", ws_label.clone())
+                                .menu(workspaces),
+                        ]
+                    } else {
+                        vec![]
+                    };
+                    let mut items = vec![
+                        Menu::new(t(locale, "选择", "Select"))
+                            .on_select(move || multi_select.set(true)),
+                    ];
+                    if let Some(id) = current {
+                        for (folder, label) in [
+                            (false, t(locale, "创建笔记", "Create Note")),
+                            (true, t(locale, "创建文件夹", "Create Folder")),
+                        ] {
+                            let win = window_id.clone();
+                            let parent = cur_dir.clone();
+                            let id = id.clone();
+                            items.push(Menu::new(label).on_select(move || {
+                                app.open_modal(
+                                    win.clone(),
+                                    ModalRequest::CreateEntry {
+                                        workspace_id: id.clone(),
+                                        parent_dir: parent.clone(),
+                                        is_folder: folder,
+                                    },
+                                )
+                            }));
                         }
                     }
-                };
-                let current = active_ws.as_ref().map(|w| w.id.clone());
-                let refresh = current.clone();
-                let mut workspaces = vec![
-                    Menu::new(t(locale, "刷新当前工作区", "Refresh Workspace")).on_select(
-                        move || {
-                            if let Some(id) = &refresh {
-                                app.refresh_file_tree(id);
-                            }
-                        },
-                    ),
-                    Menu::new(t(locale, "工作区管理", "Manage Workspaces"))
-                        .on_select(manage.clone()),
-                ];
-                if !all_workspaces.is_empty() {
-                    workspaces.push(Menu::separator());
-                }
-                for ws in all_workspaces {
-                    let win = window_id.clone();
-                    workspaces.push(
-                        Menu::new(ws.display_name)
-                            .checked(current.as_ref() == Some(&ws.id))
-                            .on_select(move || {
-                                app.mobile_folder_stack.set(vec![]);
-                                let _ = app.open_workspace_in_window(&win, &ws.id);
+                    items.push(Menu::separator());
+                    items.push(Menu::submenu(
+                        t(locale, "排序方式", "Sort By"),
+                        ExplorerSortMode::ALL
+                            .into_iter()
+                            .zip([
+                                t(locale, "名称升序", "Name ↑"),
+                                t(locale, "名称降序", "Name ↓"),
+                                t(locale, "最近修改", "Newest first"),
+                                t(locale, "最早修改", "Oldest first"),
+                            ])
+                            .map(|(mode, label)| {
+                                Menu::new(label)
+                                    .checked(mode == sort_mode)
+                                    .on_select(move || app.explorer_sort.set(mode))
                             }),
-                    );
-                }
-                let left = if is_multi {
-                    vec![]
-                } else if cur_dir.is_empty() {
-                    vec![HeaderItem::symbol_title("chevron.down", ws_label).menu(workspaces)]
-                } else {
-                    vec![]
-                };
-                let mut items = vec![
-                    Menu::new(t(locale, "选择", "Select"))
-                        .on_select(move || multi_select.set(true)),
-                ];
-                if let Some(id) = current {
-                    for (folder, label) in [
-                        (false, t(locale, "创建笔记", "Create Note")),
-                        (true, t(locale, "创建文件夹", "Create Folder")),
-                    ] {
-                        let win = window_id.clone();
-                        let parent = cur_dir.clone();
-                        let id = id.clone();
-                        items.push(Menu::new(label).on_select(move || {
-                            app.open_modal(
-                                win.clone(),
-                                ModalRequest::CreateEntry {
-                                    workspace_id: id.clone(),
-                                    parent_dir: parent.clone(),
-                                    is_folder: folder,
-                                },
-                            )
-                        }));
+                    ));
+                    items.push(Menu::separator());
+                    if explorer_mode == MobileExplorerMode::Layered {
+                        items.insert(
+                            items.len() - 1,
+                            Menu::submenu(
+                                t(locale, "分组方式", "Group By"),
+                                [
+                                    Menu::new(t(locale, "修改日期", "Date Modified"))
+                                        .checked(by_date)
+                                        .on_select(move || grouped.set(true)),
+                                    Menu::new(t(locale, "不分组", "None"))
+                                        .checked(!by_date)
+                                        .on_select(move || grouped.set(false)),
+                                ],
+                            ),
+                        );
                     }
-                }
-                items.push(Menu::separator());
-                items.push(Menu::submenu(
-                    t(locale, "排序方式", "Sort By"),
-                    ExplorerSortMode::ALL
-                        .into_iter()
-                        .zip([
-                            t(locale, "名称升序", "Name ↑"),
-                            t(locale, "名称降序", "Name ↓"),
-                            t(locale, "最近修改", "Newest first"),
-                            t(locale, "最早修改", "Oldest first"),
-                        ])
-                        .map(|(mode, label)| {
-                            Menu::new(label)
-                                .checked(mode == sort_mode)
-                                .on_select(move || app.explorer_sort.set(mode))
-                        }),
-                ));
-                items.push(Menu::separator());
-                if explorer_mode == MobileExplorerMode::Layered {
-                    items.insert(
-                        items.len() - 1,
-                        Menu::submenu(
-                            t(locale, "分组方式", "Group By"),
-                            [
-                                Menu::new(t(locale, "修改日期", "Date Modified"))
-                                    .checked(by_date)
-                                    .on_select(move || grouped.set(true)),
-                                Menu::new(t(locale, "不分组", "None"))
-                                    .checked(!by_date)
-                                    .on_select(move || grouped.set(false)),
-                            ],
-                        ),
+                    items.push(
+                        Menu::new(t(locale, "切换工作区", "Switch Workspace")).on_select(manage),
                     );
-                }
-                items
-                    .push(Menu::new(t(locale, "切换工作区", "Switch Workspace")).on_select(manage));
-                let mut visible = BTreeSet::new();
-                // 构建逐层或 Tree 文件列表
-                let mut entries_list = view().flex_1().flex_col();
-                let mut clipboard_bar = None;
-                let mut multi_bar = None;
+                    let mut visible = BTreeSet::new();
+                    // 构建逐层或 Tree 文件列表
+                    let mut entries_list = view().flex_1().flex_col();
+                    let mut clipboard_bar = None;
+                    let mut multi_bar = None;
 
-                if let Some(ws) = &active_ws {
-                    let ws_id = ws.id.clone();
+                    if let Some(ws) = &active_ws {
+                        let ws_id = ws.id.clone();
 
-                    if let Some(clip) = app
-                        .clipboard
-                        .get()
-                        .filter(|c| c.workspace_id == ws_id && !c.paths.is_empty())
-                    {
-                        let ws_paste = ws_id.clone();
-                        let dir_paste = cur_dir.clone();
-                        let count = clip.paths.len();
-                        clipboard_bar = Some(
-                            view()
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .px_3()
-                                .py_2()
-                                .rounded(px(12.))
-                                .bg(|| app_theme().muted)
-                                .child(
-                                    text(format!(
-                                        "{} {count} {}",
-                                        if clip.mode == ClipboardMode::Copy {
-                                            t(locale, "已复制", "Copied")
-                                        } else {
-                                            t(locale, "已剪切", "Cut")
-                                        },
-                                        t(locale, "项", "item(s)")
-                                    ))
-                                    .text_size(px(12.)),
+                        if let Some(clip) = app
+                            .clipboard
+                            .get()
+                            .filter(|c| c.workspace_id == ws_id && !c.paths.is_empty())
+                        {
+                            let ws_paste = ws_id.clone();
+                            let dir_paste = cur_dir.clone();
+                            let count = clip.paths.len();
+                            clipboard_bar = Some(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_between()
+                                    .px_3()
+                                    .py_2()
+                                    .rounded(px(12.))
+                                    .bg(|| app_theme().muted)
+                                    .child(
+                                        text(format!(
+                                            "{} {count} {}",
+                                            if clip.mode == ClipboardMode::Copy {
+                                                t(locale, "已复制", "Copied")
+                                            } else {
+                                                t(locale, "已剪切", "Cut")
+                                            },
+                                            t(locale, "项", "item(s)")
+                                        ))
+                                        .text_size(px(12.)),
+                                    )
+                                    .child(
+                                        view()
+                                            .flex_row()
+                                            .gap_2()
+                                            .child(
+                                                ui::button()
+                                                    .size(ui::Size::Sm)
+                                                    .on_press(move |_: &ui::PressEvent| {
+                                                        let _ = app.paste_clipboard_into(
+                                                            &ws_paste, &dir_paste,
+                                                        );
+                                                    })
+                                                    .child(t(locale, "粘贴到此", "Paste Here")),
+                                            )
+                                            .child(
+                                                ui::button()
+                                                    .size(ui::Size::Sm)
+                                                    .variant(ui::ButtonVariant::Ghost)
+                                                    .on_press(move |_: &ui::PressEvent| {
+                                                        app.clipboard.set(None)
+                                                    })
+                                                    .child("✕"),
+                                            ),
+                                    ),
+                            );
+                        }
+
+                        let rows: Vec<(crate::state::ExplorerEntry, usize, bool)> =
+                            match explorer_mode {
+                                MobileExplorerMode::Layered => app.file_trees.with(|trees| {
+                                    trees
+                                        .get(&ws_id)
+                                        .map(|t| {
+                                            t.children_of(&cur_dir, sort_mode, folders_first)
+                                                .into_iter()
+                                                .map(|e| (e, 0, false))
+                                                .collect()
+                                        })
+                                        .unwrap_or_default()
+                                }),
+                                MobileExplorerMode::Tree => app.file_trees.with(|trees| {
+                                    trees
+                                        .get(&ws_id)
+                                        .map(|t| {
+                                            t.visible_tree_rows(sort_mode, folders_first)
+                                                .into_iter()
+                                                .map(|r| (r.entry, r.depth, r.expanded))
+                                                .collect()
+                                        })
+                                        .unwrap_or_default()
+                                }),
+                            };
+
+                        visible.extend(rows.iter().map(|(e, _, _)| e.path.clone()));
+                        let win = window_id.clone();
+                        let bar_ws = ws_id.clone();
+                        multi_bar = Some(when(
+                            move || selecting.get(),
+                            move || {
+                                note_selection_actions(
+                                    app,
+                                    win.clone(),
+                                    bar_ws.clone(),
+                                    multi_select,
+                                    selected_paths,
                                 )
-                                .child(
-                                    view()
-                                        .flex_row()
-                                        .gap_2()
-                                        .child(
-                                            ui::button()
-                                                .size(ui::Size::Sm)
-                                                .on_press(move |_: &ui::PressEvent| {
-                                                    let _ = app.paste_clipboard_into(
-                                                        &ws_paste, &dir_paste,
-                                                    );
-                                                })
-                                                .child(t(locale, "粘贴到此", "Paste Here")),
-                                        )
-                                        .child(
-                                            ui::button()
-                                                .size(ui::Size::Sm)
-                                                .variant(ui::ButtonVariant::Ghost)
-                                                .on_press(move |_: &ui::PressEvent| {
-                                                    app.clipboard.set(None)
-                                                })
-                                                .child("✕"),
-                                        ),
-                                ),
-                        );
-                    }
-
-                    if is_multi {
-                        let n = selected.len();
-                        let win = window_id.clone();
-                        let edit = ws_id.clone();
-                        let del = ws_id.clone();
-                        let paths = selected.clone();
-                        let single = selected.iter().next().cloned();
-                        multi_bar = Some(
-                            ui::glass_effect(ui::GlassEffect::Regular, true)
-                                .flex_row()
-                                .items_center()
-                                .justify_between()
-                                .mx_4()
-                                .mb_safe_area()
-                                .rounded_full()
-                                .p_2()
-                                .child(ui::system_button_with_size(
-                                    "",
-                                    ui::SystemButtonStyle::Glass,
-                                    n != 1,
-                                    (44., 44.),
-                                    Some("pencil"),
-                                    move || {
-                                        if let Some(path) = &single {
-                                            app.open_modal(
-                                                win.clone(),
-                                                ModalRequest::RenameEntry {
-                                                    workspace_id: edit.clone(),
-                                                    rel_path: path.clone(),
-                                                },
-                                            );
-                                            multi_select.set(false);
-                                            selected_paths.set(BTreeSet::new());
-                                        }
-                                    },
-                                ))
-                                .child(text(format!(
-                                    "{} {n} {}",
-                                    t(locale, "已选择", "Selected"),
-                                    t(locale, "项", "items")
-                                )))
-                                .child(ui::system_button_with_size(
-                                    "",
-                                    ui::SystemButtonStyle::Glass,
-                                    n == 0,
-                                    (44., 44.),
-                                    Some("trash"),
-                                    move || {
-                                        if !paths.is_empty() {
-                                            confirm_mobile_delete(
-                                                app,
-                                                del.clone(),
-                                                paths.iter().cloned().collect(),
-                                            );
-                                            multi_select.set(false);
-                                            selected_paths.set(BTreeSet::new());
-                                        }
-                                    },
-                                )),
-                        );
-                    }
-                    let rows: Vec<(crate::state::ExplorerEntry, usize, bool)> = match explorer_mode
-                    {
-                        MobileExplorerMode::Layered => app.file_trees.with(|trees| {
-                            trees
-                                .get(&ws_id)
-                                .map(|t| {
-                                    t.children_of(&cur_dir, sort_mode, folders_first)
-                                        .into_iter()
-                                        .map(|e| (e, 0, false))
-                                        .collect()
-                                })
-                                .unwrap_or_default()
-                        }),
-                        MobileExplorerMode::Tree => app.file_trees.with(|trees| {
-                            trees
-                                .get(&ws_id)
-                                .map(|t| {
-                                    t.visible_tree_rows(sort_mode, folders_first)
-                                        .into_iter()
-                                        .map(|r| (r.entry, r.depth, r.expanded))
-                                        .collect()
-                                })
-                                .unwrap_or_default()
-                        }),
-                    };
-
-                    visible.extend(rows.iter().map(|(e, _, _)| e.path.clone()));
-                    if rows.is_empty() {
-                        entries_list = entries_list.child(
+                            },
+                        ));
+                        if rows.is_empty() {
+                            entries_list = entries_list.child(
                             view()
                                 .rounded(px(14.))
                                 .p_5()
@@ -589,265 +804,351 @@ fn render_notes_tab(
                                     .text_color(|| app_theme().muted_foreground),
                                 ),
                         );
-                    } else {
-                        let mut model = mobile_note_list_model(
-                            &rows,
-                            explorer_mode,
-                            is_multi,
-                            &selected,
-                            locale,
-                        );
-                        if by_date {
-                            group_notes(
-                                &mut model,
-                                &rows,
-                                locale,
-                                chrono::Local::now().date_naive(),
-                            );
-                        }
-                        let model = signal(model);
-                        let action_ws = signal(ws_id.clone());
-                        let action_win = signal(window_id.clone());
-                        entries_list = entries_list.child(ui::native_list(
-                            model,
-                            false,
-                            move |row_id: &str, action: ListAction| {
-                                let action_ws = action_ws.get_untracked();
-                                let action_win = action_win.get_untracked();
-                                match action {
-                                    ListAction::Select(checked) => {
-                                        selected_paths.update(|paths| {
-                                            if checked {
-                                                paths.insert(row_id.to_string());
-                                            } else {
-                                                paths.remove(row_id);
-                                            }
-                                        });
-                                    }
-                                    ListAction::Open | ListAction::Press => {
-                                        let entry = app.file_trees.with(|trees| {
-                                            trees
-                                                .get(&action_ws)
-                                                .and_then(|tree| tree.entries.get(row_id))
-                                                .cloned()
-                                        });
-                                        if let Some(entry) = entry {
-                                            if entry.kind.is_dir() {
-                                                if explorer_mode == MobileExplorerMode::Layered {
-                                                    app.mobile_folder_stack.update(|stack| {
-                                                        stack.push(row_id.to_string())
-                                                    });
-                                                } else {
-                                                    app.file_trees.update(|trees| {
-                                                        if let Some(tree) =
-                                                            trees.get_mut(&action_ws)
-                                                        {
-                                                            tree.toggle_expand(row_id);
-                                                        }
-                                                    });
-                                                }
-                                            } else {
-                                                app.open_document(
-                                                    &action_win,
-                                                    &action_ws,
-                                                    row_id,
-                                                    None,
-                                                );
-                                            }
-                                        }
-                                    }
-                                    ListAction::Menu(action) => {
-                                        let path = row_id.to_string();
-                                        match action.as_str() {
-                                            value if value == t(locale, "重命名", "Rename") => {
-                                                app.open_modal(
-                                                    action_win.clone(),
-                                                    ModalRequest::RenameEntry {
-                                                        workspace_id: action_ws.clone(),
-                                                        rel_path: path,
-                                                    },
-                                                )
-                                            }
-                                            value
-                                                if value == t(locale, "创建副本", "Duplicate") =>
-                                            {
-                                                let _ = app.duplicate_file_entry(&action_ws, &path);
-                                            }
-                                            value if value == t(locale, "剪切", "Cut") => app
-                                                .set_clipboard(
-                                                    &action_ws,
-                                                    vec![path],
-                                                    ClipboardMode::Cut,
-                                                ),
-                                            value if value == t(locale, "复制", "Copy") => app
-                                                .set_clipboard(
-                                                    &action_ws,
-                                                    vec![path],
-                                                    ClipboardMode::Copy,
-                                                ),
-                                            value
-                                                if value
-                                                    == t(locale, "移动到...", "Move To...") =>
-                                            {
-                                                app.open_modal(
-                                                    action_win.clone(),
-                                                    ModalRequest::TransferEntries {
-                                                        workspace_id: action_ws.clone(),
-                                                        paths: vec![path],
-                                                        copy: false,
-                                                    },
-                                                )
-                                            }
-                                            value
-                                                if value
-                                                    == t(locale, "复制到...", "Copy To...") =>
-                                            {
-                                                app.open_modal(
-                                                    action_win.clone(),
-                                                    ModalRequest::TransferEntries {
-                                                        workspace_id: action_ws.clone(),
-                                                        paths: vec![path],
-                                                        copy: true,
-                                                    },
-                                                )
-                                            }
-                                            value if value == t(locale, "查看详情", "Details") => {
-                                                app.open_modal(
-                                                    action_win.clone(),
-                                                    ModalRequest::EntryDetails {
-                                                        workspace_id: action_ws.clone(),
-                                                        rel_path: path,
-                                                    },
-                                                )
-                                            }
-                                            value if value == t(locale, "删除", "Delete") => {
-                                                confirm_mobile_delete(
-                                                    app,
-                                                    action_ws.clone(),
-                                                    vec![path],
-                                                )
-                                            }
-                                            _ => {}
-                                        }
-                                    }
-                                    _ => {}
-                                }
-                            },
-                        ));
-                    }
-                }
-
-                let fab_ws_id = active_ws.as_ref().map(|w| w.id.clone());
-                let fab_win_id = window_id.clone();
-                let fab_parent = cur_dir.clone();
-
-                let all = !visible.is_empty() && visible == selected;
-                let right = if is_multi {
-                    vec![
-                        HeaderItem::new(if all {
-                            t(locale, "取消全选", "Deselect All")
                         } else {
-                            t(locale, "全选", "Select All")
-                        })
-                        .shares_background(false)
-                        .on_press(move || {
-                            selected_paths.set(if all {
-                                BTreeSet::new()
-                            } else {
-                                visible.clone()
-                            })
-                        }),
-                        HeaderItem::new(t(locale, "完成", "Done"))
-                            .shares_background(false)
-                            .on_press(move || {
-                                multi_select.set(false);
-                                selected_paths.set(BTreeSet::new());
-                            }),
-                    ]
-                } else {
-                    vec![HeaderItem::symbol("ellipsis").menu(items)]
-                };
-                nav_page()
-                    .on_dismiss(move || {
-                        if !dismiss_dir.is_empty()
-                            && app
-                                .mobile_folder_stack
-                                .with_untracked(|stack| stack.last() == Some(&dismiss_dir))
-                        {
-                            app.mobile_folder_stack.update(|s| {
-                                s.pop();
-                            });
-                            multi_select.set(false);
-                        }
-                    })
-                    .title(if cur_dir.is_empty() {
-                        String::new()
-                    } else {
-                        entry_file_name(&cur_dir).to_string()
-                    })
-                    .header_left_items(left)
-                    .header_right_items(right)
-                    .child(
-                        view()
-                            .relative()
-                            .flex_1()
-                            .flex_col()
-                            .when_some(clipboard_bar, |v, bar| v.child(bar))
-                            .child(entries_list)
-                            .when_some(multi_bar, |v, bar| v.child(bar))
-                            .when_some(fab_ws_id.filter(|_| !is_multi), |v, id| {
-                                v.child(
-                                    view()
-                                        .absolute()
-                                        .right(px(20.))
-                                        .bottom(px(if cfg!(target_os = "ios") {
-                                            108.
+                            let mut model = mobile_note_list_model(
+                                &rows,
+                                explorer_mode,
+                                is_multi,
+                                &selected_paths.get_untracked(),
+                                locale,
+                            );
+                            if by_date {
+                                group_notes(
+                                    &mut model,
+                                    &rows,
+                                    locale,
+                                    chrono::Local::now().date_naive(),
+                                );
+                            }
+                            let model = signal(model);
+                            let dir = cur_dir.clone();
+                            effect(move || {
+                                let editing = selecting.get();
+                                let selected = selected_paths.get();
+                                let doc = opened_document.get();
+                                let opened = if editing {
+                                    None
+                                } else {
+                                    app.mobile_folder_stack.with(|stack| {
+                                        let stack = if explorer_mode == MobileExplorerMode::Layered
+                                        {
+                                            stack.as_slice()
                                         } else {
-                                            18.
-                                        }))
-                                        .child(ui::system_button_with_size(
-                                            "",
-                                            ui::SystemButtonStyle::Glass,
-                                            false,
-                                            (52., 52.),
-                                            Some("square.and.pencil"),
-                                            move || {
-                                                let name = app.file_trees.with_untracked(|trees| {
-                                                    trees.get(&id).map(|tree| {
-                                                        tree.unique_name_in(
-                                                            &fab_parent,
-                                                            t(locale, "未命名.md", "Untitled.md"),
-                                                        )
-                                                    })
-                                                });
-                                                if name.is_none_or(|name| {
-                                                    app.create_note_entry(
-                                                        &fab_win_id,
-                                                        &id,
-                                                        &fab_parent,
-                                                        &name,
-                                                        true,
-                                                    )
-                                                    .is_err()
-                                                }) {
-                                                    app.open_modal(
-                                                        fab_win_id.clone(),
-                                                        ModalRequest::CreateEntry {
-                                                            workspace_id: id.clone(),
-                                                            parent_dir: fab_parent.clone(),
-                                                            is_folder: false,
-                                                        },
+                                            &[]
+                                        };
+                                        opened_note_row(&dir, stack, doc.as_deref())
+                                            .map(str::to_owned)
+                                    })
+                                };
+                                model.update(|m| {
+                                    m.opened = opened;
+                                    m.editing = editing;
+                                    m.bottom_clearance = if editing { 100 } else { 160 };
+                                    for row in m.sections.iter_mut().flat_map(|s| &mut s.rows) {
+                                        row.selectable = editing;
+                                        row.checked = editing && selected.contains(&row.id);
+                                    }
+                                    m.selected = selected;
+                                });
+                            });
+                            let action_ws = signal(ws_id.clone());
+                            let action_win = signal(window_id.clone());
+                            entries_list = entries_list.child(ui::native_list(
+                                model,
+                                false,
+                                move |row_id: &str, action: ListAction| {
+                                    let action_ws = action_ws.get_untracked();
+                                    let action_win = action_win.get_untracked();
+                                    match action {
+                                        ListAction::Select(checked) => {
+                                            selected_paths.update(|paths| {
+                                                if checked {
+                                                    paths.insert(row_id.to_string());
+                                                } else {
+                                                    paths.remove(row_id);
+                                                }
+                                            });
+                                        }
+                                        ListAction::Open | ListAction::Press => {
+                                            let entry = app.file_trees.with(|trees| {
+                                                trees
+                                                    .get(&action_ws)
+                                                    .and_then(|tree| tree.entries.get(row_id))
+                                                    .cloned()
+                                            });
+                                            if let Some(entry) = entry {
+                                                if entry.kind.is_dir() {
+                                                    if explorer_mode == MobileExplorerMode::Layered
+                                                    {
+                                                        app.mobile_folder_stack.update(|stack| {
+                                                            stack.push(row_id.to_string())
+                                                        });
+                                                    } else {
+                                                        app.file_trees.update(|trees| {
+                                                            if let Some(tree) =
+                                                                trees.get_mut(&action_ws)
+                                                            {
+                                                                tree.toggle_expand(row_id);
+                                                            }
+                                                        });
+                                                    }
+                                                } else {
+                                                    app.open_document(
+                                                        &action_win,
+                                                        &action_ws,
+                                                        row_id,
+                                                        None,
                                                     );
                                                 }
-                                            },
-                                        )),
-                                )
-                            }),
-                    )
-                    .into_element()
-            })
-        },
-    ))
+                                            }
+                                        }
+                                        ListAction::Menu(action) => {
+                                            let path = row_id.to_string();
+                                            match action.as_str() {
+                                                value if value == t(locale, "重命名", "Rename") => {
+                                                    app.open_modal(
+                                                        action_win.clone(),
+                                                        ModalRequest::RenameEntry {
+                                                            workspace_id: action_ws.clone(),
+                                                            rel_path: path,
+                                                        },
+                                                    )
+                                                }
+                                                value
+                                                    if value
+                                                        == t(locale, "创建副本", "Duplicate") =>
+                                                {
+                                                    let _ =
+                                                        app.duplicate_file_entry(&action_ws, &path);
+                                                }
+                                                value if value == t(locale, "剪切", "Cut") => app
+                                                    .set_clipboard(
+                                                        &action_ws,
+                                                        vec![path],
+                                                        ClipboardMode::Cut,
+                                                    ),
+                                                value if value == t(locale, "复制", "Copy") => {
+                                                    app.set_clipboard(
+                                                        &action_ws,
+                                                        vec![path],
+                                                        ClipboardMode::Copy,
+                                                    )
+                                                }
+                                                value
+                                                    if value
+                                                        == t(locale, "移动到...", "Move To...") =>
+                                                {
+                                                    app.open_modal(
+                                                        action_win.clone(),
+                                                        ModalRequest::TransferEntries {
+                                                            workspace_id: action_ws.clone(),
+                                                            paths: vec![path],
+                                                            copy: false,
+                                                        },
+                                                    )
+                                                }
+                                                value
+                                                    if value
+                                                        == t(locale, "复制到...", "Copy To...") =>
+                                                {
+                                                    app.open_modal(
+                                                        action_win.clone(),
+                                                        ModalRequest::TransferEntries {
+                                                            workspace_id: action_ws.clone(),
+                                                            paths: vec![path],
+                                                            copy: true,
+                                                        },
+                                                    )
+                                                }
+                                                value
+                                                    if value
+                                                        == t(locale, "查看详情", "Details") =>
+                                                {
+                                                    app.open_modal(
+                                                        action_win.clone(),
+                                                        ModalRequest::EntryDetails {
+                                                            workspace_id: action_ws.clone(),
+                                                            rel_path: path,
+                                                        },
+                                                    )
+                                                }
+                                                value if value == t(locale, "删除", "Delete") => {
+                                                    confirm_mobile_delete(
+                                                        app,
+                                                        action_ws.clone(),
+                                                        vec![path],
+                                                        || {},
+                                                    )
+                                                }
+                                                _ => {}
+                                            }
+                                        }
+                                        _ => {}
+                                    }
+                                },
+                            ));
+                        }
+                    }
+
+                    let fab_ws_id = active_ws.as_ref().map(|w| w.id.clone());
+                    let fab_win_id = window_id.clone();
+                    let fab_parent = cur_dir.clone();
+
+                    let name = if cur_dir.is_empty() {
+                        ws_label
+                    } else {
+                        entry_file_name(&cur_dir)
+                    };
+                    let normal_title = if cur_dir.is_empty() {
+                        String::new()
+                    } else {
+                        name.clone()
+                    };
+                    nav_page()
+                        .header_transparent(cfg!(target_os = "ios"))
+                        .header_background_on_scroll(cfg!(target_os = "ios"))
+                        .header_back_visible(move || !selecting.get())
+                        .pop_on_swipe(move || !selecting.get())
+                        .on_dismiss(move || {
+                            if !dismiss_dir.is_empty()
+                                && app
+                                    .mobile_folder_stack
+                                    .with_untracked(|stack| stack.last() == Some(&dismiss_dir))
+                            {
+                                app.mobile_folder_stack.update(|s| {
+                                    s.pop();
+                                });
+                                multi_select.set(false);
+                            }
+                        })
+                        .title(move || {
+                            SharedString::from(if selecting.get() {
+                                selection_title(locale, &name, selected_paths.with(BTreeSet::len))
+                            } else {
+                                normal_title.clone()
+                            })
+                        })
+                        .header_left_items(move || {
+                            if !selecting.get() {
+                                return left.clone();
+                            }
+                            let all = !visible.is_empty()
+                                && selected_paths.with(|paths| paths == &visible);
+                            let paths = visible.clone();
+                            vec![
+                                HeaderItem::new(if all {
+                                    t(locale, "取消全选", "Deselect All")
+                                } else {
+                                    t(locale, "全选", "Select All")
+                                })
+                                .disabled(paths.is_empty())
+                                .on_press(move || {
+                                    selected_paths.set(if all {
+                                        BTreeSet::new()
+                                    } else {
+                                        paths.clone()
+                                    })
+                                }),
+                            ]
+                        })
+                        .header_right_items(move || {
+                            if !selecting.get() {
+                                return vec![HeaderItem::symbol("ellipsis").menu(items.clone())];
+                            }
+                            vec![
+                                HeaderItem::new(t(locale, "完成", "Done")).on_press(move || {
+                                    multi_select.set(false);
+                                    selected_paths.set(BTreeSet::new());
+                                }),
+                            ]
+                        })
+                        .child(
+                            view()
+                                .relative()
+                                .flex_1()
+                                .flex_col()
+                                .when_some(clipboard_bar, |v, bar| v.child(bar))
+                                .child(entries_list)
+                                .when_some(multi_bar, |v, bar| v.child(bar))
+                                .when_some(fab_ws_id, |v, id| {
+                                    v.child(when(
+                                        move || !selecting.get(),
+                                        move || {
+                                            let id = id.clone();
+                                            let fab_parent = fab_parent.clone();
+                                            let fab_win_id = fab_win_id.clone();
+                                            let legacy_ios = cfg!(target_os = "ios")
+                                                && !ui::ios_glass_available();
+                                            let (style, bottom) = if legacy_ios {
+                                                // 传统 UITabBar 高 49pt，按钮下方留 16pt，另算设备安全区。
+                                                (ui::SystemButtonStyle::Filled, 49. + 16.)
+                                            } else if cfg!(target_os = "ios") {
+                                                (ui::SystemButtonStyle::Glass, 108.)
+                                            } else {
+                                                (ui::SystemButtonStyle::Glass, 18.)
+                                            };
+                                            view()
+                                                .absolute()
+                                                .right(px(20.))
+                                                .bottom(px(bottom))
+                                                .when(legacy_ios, |v| v.mb_safe_area())
+                                                .child(ui::system_button_with_size(
+                                                    "",
+                                                    style,
+                                                    false,
+                                                    (52., 52.),
+                                                    Some("square.and.pencil"),
+                                                    move || {
+                                                        let name = app.file_trees.with_untracked(
+                                                            |trees| {
+                                                                trees.get(&id).map(|tree| {
+                                                                    tree.unique_name_in(
+                                                                        &fab_parent,
+                                                                        t(
+                                                                            locale,
+                                                                            "未命名.md",
+                                                                            "Untitled.md",
+                                                                        ),
+                                                                    )
+                                                                })
+                                                            },
+                                                        );
+                                                        if name.is_none_or(|name| {
+                                                            app.create_note_entry(
+                                                                &fab_win_id,
+                                                                &id,
+                                                                &fab_parent,
+                                                                &name,
+                                                                true,
+                                                            )
+                                                            .is_err()
+                                                        }) {
+                                                            app.open_modal(
+                                                                fab_win_id.clone(),
+                                                                ModalRequest::CreateEntry {
+                                                                    workspace_id: id.clone(),
+                                                                    parent_dir: fab_parent.clone(),
+                                                                    is_folder: false,
+                                                                },
+                                                            );
+                                                        }
+                                                    },
+                                                ))
+                                        },
+                                    ))
+                                }),
+                        )
+                        .into_element()
+                })
+            },
+        ))
+        .child(when(
+            move || cfg!(target_os = "ios") && app.mobile_active_doc_id.get().is_some(),
+            move || {
+                let id = app.mobile_active_doc_id.get_untracked().unwrap_or_default();
+                native_document_page(app, editor_window.clone(), id)
+            },
+        ))
 }
 
 fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElement {
@@ -1155,11 +1456,7 @@ fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElem
                 .header_large_title(true)
                 .header_transparent(true)
                 .header_background_on_scroll(true)
-                .child(settings::mobile_settings_home(
-                    app,
-                    window_id.clone(),
-                    move |id| page.set(Some(id)),
-                )),
+                .child(settings::mobile_settings_home(app, window_id.clone(), page)),
         )
         .child(when(
             move || page.get().is_some(),
@@ -1167,6 +1464,8 @@ fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElem
                 let id = page.get().unwrap();
                 nav_page()
                     .title(settings::settings_page_title(app, id))
+                    .header_transparent(cfg!(target_os = "ios"))
+                    .header_background_on_scroll(cfg!(target_os = "ios"))
                     .on_dismiss(move || page.set(None))
                     .child(settings::pages::mobile_page(app, window_id.clone(), id))
             },
@@ -1187,42 +1486,68 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
         // 原生 UITabBar / Android 导航栏本身已包含底部 Home Indicator 安全区，
         // 根容器仅保留顶部与左右安全区，避免在底栏下方叠出双倍空白；推入编辑页隐藏底栏时再自行应用 pb_safe_area。
         .px_safe_area()
-        .child(view().flex_1().min_h(px(0.)).child(dynamic(move || {
-            if let Some(doc_id) = app.mobile_active_doc_id.get() {
-                return render_mobile_editor_page(app, win_content.clone(), doc_id).into_element();
-            }
+        // 不同页签的导航栈不能按位置复用，否则 UIKit 会把根页面替换视作推入。
+        .child(view().flex_1().min_h(px(0.)).child(each(
+            move || vec![app.mobile_active_tab.get()],
+            |tab| *tab,
+            move |tab, _| {
+                let active = tab.get_untracked();
+                let win_content = win_content.clone();
+                dynamic(move || {
+                    if !(cfg!(target_os = "ios") && active == MobileNavTabId::Notes)
+                        && let Some(doc_id) = app.mobile_active_doc_id.get()
+                    {
+                        return render_mobile_editor_page(app, win_content.clone(), doc_id)
+                            .into_element();
+                    }
 
-            let active = app.mobile_active_tab.get();
-            let locale = app.locale();
-            match active {
-                MobileNavTabId::Notes => {
-                    render_notes_tab(app, win_content.clone(), multi_select, grouped).into_element()
-                }
-                MobileNavTabId::Workspaces => {
-                    workspace::manager_view::workspace_manager_view(app, win_content.clone(), false)
-                        .into_element()
-                }
-                MobileNavTabId::Search => nav_stack()
-                    .flex_1()
-                    .child(
-                        nav_page()
-                            .title(t(locale, "搜索", "Search"))
-                            .header_large_title(true)
-                            .child(render_mobile_search_tab(app, win_content.clone())),
-                    )
-                    .into_element(),
-                MobileNavTabId::Recent => {
-                    render_mobile_recent_tab(app, win_content.clone()).into_element()
-                }
-                MobileNavTabId::Settings => {
-                    render_mobile_settings_tab(app, win_content.clone()).into_element()
-                }
-            }
-        })))
+                    let locale = app.locale();
+                    match active {
+                        MobileNavTabId::Notes => {
+                            render_notes_tab(app, win_content.clone(), multi_select, grouped)
+                                .into_element()
+                        }
+                        MobileNavTabId::Workspaces => {
+                            workspace::manager_view::workspace_manager_view(
+                                app,
+                                win_content.clone(),
+                                false,
+                            )
+                            .into_element()
+                        }
+                        MobileNavTabId::Search => nav_stack()
+                            .flex_1()
+                            .child(
+                                nav_page()
+                                    .title(t(locale, "搜索", "Search"))
+                                    .header_large_title(true)
+                                    .child(render_mobile_search_tab(app, win_content.clone())),
+                            )
+                            .into_element(),
+                        MobileNavTabId::Recent => {
+                            render_mobile_recent_tab(app, win_content.clone()).into_element()
+                        }
+                        MobileNavTabId::Settings => {
+                            render_mobile_settings_tab(app, win_content.clone()).into_element()
+                        }
+                    }
+                })
+            },
+        )))
         .child(
             view()
                 .when(cfg!(target_os = "ios"), |v| {
-                    v.absolute().bottom(px(0.)).left(px(0.)).right(px(0.))
+                    v.absolute()
+                        .bottom(px(0.))
+                        .left(px(0.))
+                        .right(px(0.))
+                        .pointer_events(move || {
+                            if multi_select.get() || app.mobile_active_doc_id.get().is_some() {
+                                PointerEvents::None
+                            } else {
+                                PointerEvents::BoxNone
+                            }
+                        })
                 })
                 .child(
                     ui::tab_bar()
@@ -1336,6 +1661,50 @@ mod mobile_note_list_tests {
     }
 
     #[test]
+    fn navigation_tracks_only_the_immediate_child_and_clears_on_pop() {
+        let stack = vec!["assets".to_owned(), "assets/images".to_owned()];
+        assert_eq!(opened_note_row("", &stack, None), Some("assets"));
+        assert_eq!(
+            opened_note_row("assets", &stack, None),
+            Some("assets/images")
+        );
+        assert_eq!(
+            opened_note_row("assets/images", &stack, Some("assets/images/a.png")),
+            Some("assets/images/a.png")
+        );
+        assert_eq!(opened_note_row("assets", &stack[..1], None), None);
+        assert_eq!(
+            opened_note_row("assets/images", &stack[..1], Some("a.md")),
+            None
+        );
+        assert_eq!(opened_note_row("", &[], None), None);
+    }
+
+    #[test]
+    fn selection_menu_only_exposes_single_entry_actions() {
+        use crate::i18n::Locale;
+        for count in [0, 2, 34] {
+            assert!(note_selection_menu(Locale::Zh, count).is_empty());
+        }
+        let items = note_selection_menu(Locale::Zh, 1);
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["rename", "details"]
+        );
+    }
+
+    #[test]
+    fn selection_title_replaces_the_name_only_when_nonempty() {
+        use crate::i18n::Locale;
+        assert_eq!(selection_title(Locale::Zh, "工作区", 0), "工作区");
+        assert_eq!(selection_title(Locale::Zh, "工作区", 4), "已选定 4 项");
+        assert_eq!(selection_title(Locale::En, "Notes", 1), "1 Selected");
+    }
+
+    #[test]
     fn native_note_rows_keep_paths_titles_icons_and_menu_actions() {
         let rows = vec![
             (entry("Ideas", "Ideas", EntryKind::Directory), 0, true),
@@ -1392,5 +1761,6 @@ mod mobile_note_list_tests {
         assert!(row.selectable);
         assert!(row.checked);
         assert!(model.editing);
+        assert!(model.bottom_clearance >= 88);
     }
 }

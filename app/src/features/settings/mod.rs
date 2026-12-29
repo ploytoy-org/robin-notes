@@ -84,7 +84,7 @@ pub fn desktop_settings_view(
 pub fn mobile_settings_home(
     app: AppState,
     window_id: String,
-    on_open_page: impl Fn(SettingsPageId) + Copy + 'static,
+    page: Signal<Option<SettingsPageId>>,
 ) -> impl IntoElement {
     dynamic(move || {
         let locale = app.locale();
@@ -123,13 +123,20 @@ pub fn mobile_settings_home(
         }
         model.bottom_clearance = 100;
         let model = signal(model);
+        // 与原生导航栈保持同步，交互式返回取消时页面仍在栈内。
+        effect(move || {
+            let opened = page.get().map(|id| format!("{id:?}"));
+            if model.with_untracked(|m| m.opened != opened) {
+                model.update(|m| m.opened = opened);
+            }
+        });
         ui::native_list(model, false, move |row_id, action| {
             if matches!(action, ListAction::Open | ListAction::Press)
                 && let Some(meta) = SETTINGS_PAGES
                     .iter()
                     .find(|page| format!("{:?}", page.id) == row_id)
             {
-                on_open_page(meta.id);
+                page.set(Some(meta.id));
             }
         })
     })

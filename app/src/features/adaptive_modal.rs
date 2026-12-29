@@ -180,7 +180,27 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                     app.close_modal();
                 }
             })
-            .child(
+            .child(if cfg!(target_os = "ios") {
+                use nsh_components::{
+                    base::{nav_page, nav_stack},
+                    core::element::header::HeaderItem,
+                };
+                nav_stack()
+                    .flex_1()
+                    .child(
+                        nav_page()
+                            .title(title)
+                            .header_transparent(true)
+                            .header_background_on_scroll(true)
+                            .header_right_items(vec![
+                                HeaderItem::symbol("xmark")
+                                    .label(t(locale, "关闭", "Close"))
+                                    .on_press(move || app.close_modal()),
+                            ])
+                            .child(render_modal_body(app, owner, req_clone)),
+                    )
+                    .into_element()
+            } else {
                 view()
                     .flex_1()
                     .flex_col()
@@ -207,8 +227,9 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                                 move || app.close_modal(),
                             )),
                     )
-                    .child(render_modal_body(app, owner, req_clone)),
-            )
+                    .child(render_modal_body(app, owner, req_clone))
+                    .into_element()
+            })
             .into_element()
     })
 }

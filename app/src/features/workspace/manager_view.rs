@@ -4,16 +4,16 @@ use crate::{
     i18n::t,
     platform,
     state::{
-        AppState, ModalRequest, WorkspaceGroupMode, WorkspaceSortMode, format_timestamp_date,
-        group_workspaces,
+        AppState, ModalRequest, WorkspaceGroupMode, WorkspaceSectionGroup, WorkspaceSortMode,
+        format_timestamp_date, group_workspaces,
     },
 };
 use nsh_components::{
     core::{element::spawn, prelude::*},
     theme::theme as app_theme,
-    ui::{self, DropdownItem},
+    ui::{self, DropdownItem, ListAction, ListModel, ListRow, ListSection},
 };
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 fn current_ms() -> u64 {
@@ -21,6 +21,52 @@ fn current_ms() -> u64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
+}
+
+/// 将已排序分组映射为移动工作区原生列表模型。
+fn mobile_workspace_list_model(
+    sections: &[WorkspaceSectionGroup],
+    current_workspace_id: Option<&str>,
+    selected_ids: &HashSet<String>,
+    editing: bool,
+    locale: crate::i18n::Locale,
+) -> ListModel {
+    let mut model = ListModel {
+        cards: true,
+        bottom_clearance: 100,
+        editing,
+        selected: selected_ids.iter().cloned().collect::<BTreeSet<_>>(),
+        ..ListModel::default()
+    };
+    for section in sections {
+        let mut list_section = ListSection::new(&section.key, &section.title);
+        for workspace in &section.items {
+            let status = (current_workspace_id == Some(workspace.id.as_str()))
+                .then(|| t(locale, "当前工作区", "Current Workspace"));
+            let subtitle = status.map_or_else(
+                || workspace.native_path.clone(),
+                |status| format!("{status} · {}", workspace.native_path),
+            );
+            list_section = list_section.row(
+                ListRow::new(workspace.id.clone(), workspace.display_name.clone())
+                    .subtitle(&subtitle)
+                    .symbol(match workspace.storage_kind {
+                        crate::state::StorageKind::Managed => "internaldrive",
+                        crate::state::StorageKind::External => "folder",
+                    })
+                    .selectable(true)
+                    .menu(&[
+                        t(locale, "查看详情", "View Details"),
+                        t(locale, "编辑工作区", "Edit Workspace"),
+                        t(locale, "更改存储位置...", "Change Storage Location..."),
+                        t(locale, "重新定位工作区", "Locate Workspace"),
+                        t(locale, "删除工作区", "Remove Workspace"),
+                    ]),
+            );
+        }
+        model = model.section(list_section);
+    }
+    model
 }
 
 /// 跨端共享工作区管理主体：支持 8 种排序、3 种分组、扫描、多选删除、桌面单窗口归属徽章与「在新窗口中打开」。
@@ -35,9 +81,11 @@ pub fn workspace_manager_view(
 
     let win_toolbar = window_id.clone();
     let win_list = window_id.clone();
+    let win_create = window_id.clone();
+    let mobile = app.resolved_layout() == platform::ResolvedLayout::Mobile && !close_on_open;
     let win_footer = window_id;
 
-    view()
+    let body=view()
         .flex_1()
         .flex_col()
         .min_h(px(420.))
@@ -45,6 +93,7 @@ pub fn workspace_manager_view(
         .text_color(|| app_theme().foreground)
         .child(dynamic(move || {
             let locale = app.locale();
+            if mobile{return view().hidden().into_element();}
             let sort = app.workspace_sort.get();
             let group = app.workspace_group.get();
             let is_selecting = selecting.get();
@@ -187,7 +236,7 @@ pub fn workspace_manager_view(
                 .unwrap_or_else(|| view().hidden().into_element())
         }))
         .child(
-            scroll().flex_1().child(dynamic(move || {
+            view().flex_1().child(dynamic(move || {
                 let locale = app.locale();
                 let list = app.workspaces.get();
                 let sort = app.workspace_sort.get();
@@ -195,6 +244,115 @@ pub fn workspace_manager_view(
                 let sections = group_workspaces(&list, sort, group, current_ms(), locale);
                 let is_selecting = selecting.get();
                 let checked = selected_ids.get();
+
+                if app.resolved_layout() == platform::ResolvedLayout::Mobile {
+                    if sections.is_empty() {
+                        let win_id = win_list.clone();
+                        return view()
+                            .p_6()
+                            .items_center()
+                            .child(
+                                ui::empty()
+                                    .child(
+                                        ui::empty_header()
+                                            .child(ui::empty_title().child(t(
+                                                locale,
+                                                "还没有工作区",
+                                                "No Workspaces Yet",
+                                            )))
+                                            .child(ui::empty_description().child(t(
+                                                locale,
+                                                "创建一个新工作区，或扫描已有托管目录开始记录。",
+                                                "Create a workspace or scan managed folders to begin.",
+                                            ))),
+                                    )
+                                    .child(
+                                        ui::button().on_press(move |_: &ui::PressEvent| {
+                                            app.open_modal(
+                                                win_id.clone(),
+                                                ModalRequest::CreateWorkspace,
+                                            );
+                                        }).child(t(locale, "创建工作区", "Create Workspace")),
+                                    ),
+                            )
+                            .into_element();
+                    }
+                    let current_id = app
+                        .workspace_for_window(&win_list)
+                        .map(|workspace| workspace.id);
+                    let model = mobile_workspace_list_model(
+                        &sections,
+                        current_id.as_deref(),
+                        &checked,
+                        is_selecting,
+                        locale,
+                    );
+                    let win_id = signal(SharedString::from(win_list.clone()));
+                    return ui::native_list(
+                            signal(model),
+                            false,
+                            move |row_id, action| match action {
+                                ListAction::Open | ListAction::Press => {
+                                    let current_win = win_id.get_untracked();
+                                    let _ = app.open_workspace_in_window(&current_win, row_id);
+                                    if close_on_open {
+                                        app.close_modal();
+                                    }
+                                }
+                                ListAction::Select(checked) => {
+                                    selected_ids.update(|ids| {
+                                        if checked {
+                                            ids.insert(row_id.to_string());
+                                        } else {
+                                            ids.remove(row_id);
+                                        }
+                                    });
+                                }
+                                ListAction::Menu(action) => {
+                                    let current_win = win_id.get_untracked();
+                                    let Some(workspace) = app.workspaces.with(|items| {
+                                        items.iter().find(|item| item.id == row_id).cloned()
+                                    }) else { return };
+                                    match action.as_str() {
+                                        value if value == t(locale, "查看详情", "View Details") => {
+                                            app.open_modal(current_win.to_string(), ModalRequest::WorkspaceDetails { workspace_id: row_id.to_string() });
+                                        }
+                                        value if value == t(locale, "编辑工作区", "Edit Workspace") => {
+                                            if app.can_edit_workspace(&current_win, row_id) {
+                                                app.open_modal(current_win.to_string(), ModalRequest::EditWorkspace { workspace_id: row_id.to_string() });
+                                            }
+                                        }
+                                        value if value == t(locale, "更改存储位置...", "Change Storage Location...") => {
+                                            if app.can_edit_workspace(&current_win, row_id) {
+                                                app.open_modal(current_win.to_string(), ModalRequest::RelocateWorkspace { workspace_id: row_id.to_string() });
+                                            }
+                                        }
+                                        value if value==t(locale,"重新定位工作区","Locate Workspace")&&app.can_edit_workspace(&current_win,row_id)=>app.open_modal(current_win.to_string(),ModalRequest::RebindWorkspace{workspace_id:row_id.into()}),
+value if value == t(locale, "删除工作区", "Remove Workspace")
+                                            && app.can_edit_workspace(&current_win, row_id) =>
+                                        {
+                                                let title = format!("{}「{}」？", t(locale, "移除工作区", "Remove Workspace"), workspace.display_name);
+                                                let workspace_id = row_id.to_string();
+                                                let app = app;
+                                                let win_id = current_win.to_string();
+                                                spawn(async move {
+                                                    let opts = ui::native_dialog().title(title)
+                                                        .description(t(locale, "将从工作区列表中移除该条目（保留磁盘文件）。", "Remove this entry from the workspace list (files on disk are kept)."))
+                                                        .cancel("cancel", t(locale, "取消", "Cancel"))
+                                                        .destructive("confirm", t(locale, "移除", "Remove"));
+                                                    if let Ok(answer) = ui::show_native_dialog(opts).await
+                                                        && answer.action.as_deref() == Some("confirm") {
+                                                        let _ = app.remove_workspace(&win_id, &workspace_id, false);
+                                                    }
+                                                });
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                _ => {}
+                            },
+                        ).into_element();
+                }
 
                 if sections.is_empty() {
                     let win_id = win_list.clone();
@@ -497,7 +655,7 @@ pub fn workspace_manager_view(
                             .child(group_card),
                     );
                 }
-                body.into_element()
+                scroll().flex_1().child(body).into_element()
             })),
         )
         .child(dynamic(move || {
@@ -538,5 +696,127 @@ pub fn workspace_manager_view(
                         .child(t(locale, "批量移除", "Remove Selected")),
                 )
                 .into_element()
-        }))
+        }));
+    if !mobile {
+        return body.into_element();
+    }
+    use nsh_components::{
+        base::{nav_page, nav_stack},
+        core::element::{desktop::MenuItem as Menu, header::HeaderItem},
+    };
+    let l = app.locale();
+    nav_stack()
+        .flex_1()
+        .child(
+            nav_page()
+                .title(t(l, "工作区", "Workspaces"))
+                .header_large_title(true)
+                .header_transparent(true)
+                .header_background_on_scroll(true)
+                .header_left_items(vec![HeaderItem::symbol("plus").on_press(move || {
+                    app.open_modal(win_create.clone(), ModalRequest::CreateWorkspace)
+                })])
+                .header_right_items(move || {
+                    if selecting.get() {
+                        return vec![HeaderItem::new(t(l, "完成", "Done")).on_press(move || {
+                            selecting.set(false);
+                            selected_ids.update(HashSet::clear);
+                        })];
+                    }
+                    let sort = app.workspace_sort.get();
+                    let group = app.workspace_group.get();
+                    vec![HeaderItem::symbol("ellipsis").menu([
+                        Menu::new(t(l, "选择", "Select")).on_select(move || selecting.set(true)),
+                        Menu::new(t(l, "扫描工作区", "Scan")).on_select(move || {
+                            let result = app.scan_managed_workspaces();
+                            let message = result
+                                .map(|r| {
+                                    format!(
+                                        "{} {} · {} {}",
+                                        t(l, "已扫描", "Scanned"),
+                                        r.scanned_count,
+                                        t(l, "新登记", "Registered"),
+                                        r.registered_count
+                                    )
+                                })
+                                .unwrap_or_else(|e| e);
+                            spawn(async move {
+                                let _ = ui::show_native_dialog(
+                                    ui::native_dialog()
+                                        .title(message)
+                                        .cancel("ok", t(l, "好", "OK")),
+                                )
+                                .await;
+                            });
+                        }),
+                        Menu::separator(),
+                        Menu::submenu(
+                            t(l, "排序方式", "Sort By"),
+                            WorkspaceSortMode::ALL.iter().copied().map(|m| {
+                                Menu::new(m.label(l))
+                                    .checked(m == sort)
+                                    .on_select(move || app.workspace_sort.set(m))
+                            }),
+                        ),
+                        Menu::submenu(
+                            t(l, "分组方式", "Group By"),
+                            WorkspaceGroupMode::ALL.iter().copied().map(|m| {
+                                Menu::new(m.label(l))
+                                    .checked(m == group)
+                                    .on_select(move || app.workspace_group.set(m))
+                            }),
+                        ),
+                    ])]
+                })
+                .child(body),
+        )
+        .into_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mobile_workspace_model_preserves_groups_status_selection_and_actions() {
+        let workspace = crate::state::WorkspaceSummary {
+            id: "ws-current".into(),
+            display_name: "研究笔记".into(),
+            storage_kind: crate::state::StorageKind::Managed,
+            storage_provider: "local".into(),
+            native_path: "/tmp/robin-test".into(),
+            created_at: None,
+            last_opened_at: None,
+            modified_at: None,
+        };
+        let sections = vec![WorkspaceSectionGroup {
+            key: "managed".into(),
+            title: "托管工作区".into(),
+            items: vec![workspace],
+        }];
+        let selected = HashSet::from(["ws-current".to_string()]);
+        let model = mobile_workspace_list_model(
+            &sections,
+            Some("ws-current"),
+            &selected,
+            true,
+            crate::i18n::Locale::Zh,
+        );
+
+        assert!(model.editing);
+        assert!(model.cards);
+        assert!(model.selected.contains("ws-current"));
+        assert_eq!(model.sections[0].title, "托管工作区");
+        let row = &model.sections[0].rows[0];
+        assert_eq!(row.title, "研究笔记");
+        assert!(row.subtitle.contains("当前工作区"));
+        assert!(
+            row.menu
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|item| item == "查看详情")
+        );
+        assert_eq!(model.press("ws-current"), Some(ListAction::Select(false)));
+    }
 }

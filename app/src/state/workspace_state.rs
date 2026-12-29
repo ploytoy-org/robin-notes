@@ -582,6 +582,28 @@ pub mod core_bridge {
         })
     }
 
+    pub fn rebind_external(id: &str, path: &str) -> Result<(), String> {
+        if !is_ready() {
+            return Err("工作区服务尚未就绪".into());
+        }
+        let id = WorkspaceId::parse(id).map_err(|e| e.to_string())?;
+        let binding = WorkspaceStorageBindingRequest {
+            provider_id: StorageProviderId::parse(EXTERNAL_PROVIDER_ID)
+                .map_err(|e| e.to_string())?,
+            provider_schema_version: 1,
+            location: WorkspaceStorageLocation::External {
+                resource_ref: StorageResourceRef::parse(path).map_err(|e| e.to_string())?,
+            },
+        };
+        runtime().block_on(async move {
+            workspace_manager()
+                .rebind_workspace(&id, binding)
+                .await
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })
+    }
+
     pub fn relocate_to_external(id: &str, target_path: &str) -> Result<(), String> {
         if !is_ready() {
             return Ok(());

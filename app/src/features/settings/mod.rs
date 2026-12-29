@@ -8,7 +8,11 @@ use crate::{
     i18n::t,
     state::{AppState, SettingsPageId},
 };
-use nsh_components::{core::prelude::*, theme::theme as app_theme};
+use nsh_components::{
+    core::prelude::*,
+    theme::theme as app_theme,
+    ui::{self, ListAction, ListModel, ListRow, ListSection},
+};
 
 /// 桌面设置完整视图（左纵向 Tab + 右滚动子页内容，供原生 `WindowKind::Dialog` 或 iPad `ui::dialog()` 承载）。
 pub fn desktop_settings_view(
@@ -89,67 +93,45 @@ pub fn mobile_settings_home(
             .map(|w| w.display_name)
             .unwrap_or_else(|| t(locale, "未打开", "None").to_string());
 
-        let build_group = |section: MobileSettingsSection, title: String| {
-            let mut rows = view().flex_col();
+        let mut model = ListModel::default();
+        for (section, title) in [
+            (
+                MobileSettingsSection::General,
+                t(locale, "通用", "General").to_string(),
+            ),
+            (
+                MobileSettingsSection::Workspace,
+                format!("{} - {active_ws_name}", t(locale, "工作区", "Workspace")),
+            ),
+            (
+                MobileSettingsSection::More,
+                t(locale, "更多", "More").to_string(),
+            ),
+        ] {
+            let mut group = ListSection::new(&format!("settings-{section:?}"), &title);
             for meta in SETTINGS_PAGES
                 .iter()
-                .filter(|p| p.mobile_section == section)
+                .filter(|page| page.mobile_section == section)
             {
-                let id = meta.id;
-                rows = rows.child(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .px_4()
-                        .py_3()
-                        .border_b_1()
-                        .border_color(|| app_theme().border)
-                        .cursor(Cursor::Pointer)
-                        .on_press(move || on_open_page(id))
-                        .child(text(meta.title(locale)).text_size(px(15.)))
-                        .child(text("›").text_color(|| app_theme().muted_foreground)),
+                group = group.row(
+                    ListRow::new(format!("{:?}", meta.id), meta.title(locale))
+                        .symbol(meta.symbol)
+                        .navigation(),
                 );
             }
-            view()
-                .flex_col()
-                .gap_2()
-                .child(
-                    text(title)
-                        .text_size(px(12.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(|| app_theme().muted_foreground)
-                        .px_2(),
-                )
-                .child(
-                    view()
-                        .rounded(px(16.))
-                        .bg(|| app_theme().card)
-                        .border_1()
-                        .border_color(|| app_theme().border)
-                        .overflow_hidden()
-                        .child(rows),
-                )
-        };
-
-        scroll().flex_1().child(
-            view()
-                .flex_col()
-                .gap_5()
-                .p_4()
-                .child(build_group(
-                    MobileSettingsSection::General,
-                    t(locale, "通用", "General").to_string(),
-                ))
-                .child(build_group(
-                    MobileSettingsSection::Workspace,
-                    format!("{} - {active_ws_name}", t(locale, "工作区", "Workspace")),
-                ))
-                .child(build_group(
-                    MobileSettingsSection::More,
-                    t(locale, "更多", "More").to_string(),
-                )),
-        )
+            model = model.section(group);
+        }
+        model.bottom_clearance = 100;
+        let model = signal(model);
+        ui::native_list(model, false, move |row_id, action| {
+            if matches!(action, ListAction::Open | ListAction::Press)
+                && let Some(meta) = SETTINGS_PAGES
+                    .iter()
+                    .find(|page| format!("{:?}", page.id) == row_id)
+            {
+                on_open_page(meta.id);
+            }
+        })
     })
 }
 

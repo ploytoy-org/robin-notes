@@ -94,36 +94,20 @@ fn MobileFallbackShellApp() -> impl IntoElement {
 }
 
 #[test]
-fn mobile_shell_supports_workspace_pill_tree_toggle_fab_and_settings() {
+fn mobile_search_round_trip_and_native_settings() {
     let mut app = start_with::<MobileFallbackShellApp>(Os::Web, Idiom::Phone, 390., 844.);
-    app.wait_for("text:当前工作区: 我的笔记").unwrap();
-    app.wait_for("text:逐层文件夹视图").unwrap();
-    app.wait_for("text:✎").unwrap();
-
-    // 切换逐层 -> Tree 树形结构
-    app.press("text:Tree").unwrap();
-    app.wait_for("text:Tree 树形文件夹视图").unwrap();
-
-    // 左上角工作区胶囊下拉切换工作区
-    app.press("text:我的笔记").unwrap();
-    app.wait_for("text:知识库归档").unwrap();
-    app.press("text:知识库归档").unwrap();
-    app.wait_for("text:当前工作区: 知识库归档").unwrap();
-
-    // 点击右下角单笔新建按钮（✎）应拉起真实创建笔记 Sheet，关闭后恢复底栏交互
-    app.press("text:✎").unwrap();
-    app.wait_for("text:新建笔记").unwrap();
-    app.wait_for("text:创建并打开").unwrap();
-    app.press("text:取消").unwrap();
-
-    // 切到底栏「设置」并进入「底栏导航定制」
+    app.wait_for("text:README.md").unwrap();
+    for _ in 0..2 {
+        app.press("text:搜索").unwrap();
+        app.wait_for("text:替换").unwrap();
+        app.press("text:设置").unwrap();
+        app.wait_for("text:底栏导航定制").unwrap();
+        app.press("text:笔记").unwrap();
+        app.wait_for("text:docs").unwrap();
+    }
     app.press("text:设置").unwrap();
-    app.wait_for("text:底栏导航定制").unwrap();
     app.press("text:底栏导航定制").unwrap();
-    app.wait_for("text:移动端底部导航栏固定入口（2–5 项）")
-        .unwrap();
-    app.press("text:‹ 返回").unwrap();
-    app.wait_for("text:关于").unwrap();
+    app.wait_for("text:长按已固定的可选标签调整顺序").unwrap();
 }
 
 #[test]

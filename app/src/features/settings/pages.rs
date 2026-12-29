@@ -834,3 +834,257 @@ fn render_about_page(app: AppState) -> impl IntoElement {
         )
     })
 }
+
+/// 移动页面由导航栈提供标题和返回手势，每页只挂载一个原生列表。
+pub fn mobile_page(app: AppState, window: String, page: SettingsPageId) -> AnyElement {
+    use ui::{ListAction::*, ListModel, ListRow as Row, ListSection as Section};
+    let l = app.locale();
+    let p = app.ui_prefs.get_untracked();
+    let b = app.behavior.get_untracked();
+    let mut m = ListModel::default();
+    let appearance = [
+        AppearanceMode::System,
+        AppearanceMode::Light,
+        AppearanceMode::Dark,
+    ];
+    let langs = [AppLanguage::System, AppLanguage::ZhCn, AppLanguage::EnUs];
+    let layouts = [LayoutMode::Auto, LayoutMode::Mobile, LayoutMode::Desktop];
+    let tree = t(l, "树形", "Tree");
+    let layered = t(l, "逐层列表", "Layered");
+    let ws = signal(app.workspace_for_window(&window).map(|w| w.id));
+    let draft = signal(if page == SettingsPageId::Workspace {
+        ws.with_untracked(|w| w.as_ref().map(|id| app.get_workspace_settings(id)))
+            .unwrap_or_default()
+    } else {
+        WorkspaceSettingsDraft::default()
+    });
+    let mut g = Section::new("main", "");
+    match page {
+        SettingsPageId::Global => {
+            m = m.section(
+                Section::new("launch", t(l, "启动", "Startup")).row(
+                    Row::new("last", t(l, "自动打开上次工作区", "Open last workspace"))
+                        .switch(b.auto_open_last_workspace),
+                ),
+            );
+            m = m.section(
+                Section::new("files", t(l, "文件列表", "Files"))
+                    .row(
+                        Row::new("first", t(l, "文件夹置顶", "Folders first"))
+                            .switch(p.folders_first),
+                    )
+                    .row(
+                        Row::new("tree", t(l, "目录浏览方式", "Folder view")).picker(
+                            &[layered, tree],
+                            if p.mobile_explorer_mode == MobileExplorerMode::Tree {
+                                tree
+                            } else {
+                                layered
+                            },
+                        ),
+                    ),
+            );
+            g = Section::new("editor", t(l, "编辑器", "Editor"))
+                .row(Row::new("save", t(l, "自动保存", "Auto save")).switch(b.auto_save))
+                .row(
+                    Row::new("focus", t(l, "失去焦点时自动保存", "Save on focus change"))
+                        .switch(b.auto_save_focus_change),
+                );
+        }
+        SettingsPageId::Appearance => {
+            let names = theme::PRESETS
+                .iter()
+                .map(|(k, _)| ThemeAccent::preset_label(k, l))
+                .collect::<Vec<_>>();
+            let current = match &p.accent {
+                ThemeAccent::Preset(k) => ThemeAccent::preset_label(k, l),
+                _ => t(l, "自定义", "Custom"),
+            };
+            g = g
+                .row(
+                    Row::new("appearance", t(l, "外观", "Appearance"))
+                        .picker(&appearance.map(|a| a.label(l)), p.appearance.label(l)),
+                )
+                .row(Row::new("preset", t(l, "主题色", "Accent")).picker(&names, current))
+                .row(
+                    Row::new("color", t(l, "自定义颜色", "Custom color"))
+                        .color(p.accent.seed_rgb()),
+                );
+        }
+        SettingsPageId::Window => {
+            g = g.row(
+                Row::new("layout", t(l, "布局模式", "Layout"))
+                    .picker(&layouts.map(|a| a.label(l)), p.layout_mode.label(l)),
+            )
+        }
+        SettingsPageId::Language => {
+            g = g.row(Row::new("lang", t(l, "语言", "Language")).picker(
+                &langs.map(|a| a.display_label(l)),
+                p.language.display_label(l),
+            ))
+        }
+        SettingsPageId::About => {
+            g = g
+                .row(
+                    Row::info("version", app.app_title(), env!("CARGO_PKG_VERSION"))
+                        .symbol("info.circle"),
+                )
+                .footer(t(
+                    l,
+                    "本地优先的 Markdown 笔记应用",
+                    "A local-first Markdown notebook.",
+                ))
+        }
+        SettingsPageId::MobileNav => {
+            let nav = &p.mobile_nav;
+            for tab in nav.pinned_tabs.iter().copied().chain(
+                MobileNavTabId::ALL
+                    .into_iter()
+                    .filter(|v| !nav.is_pinned(*v)),
+            ) {
+                let mut r = Row::new(format!("{tab:?}"), tab.label(l))
+                    .switch(nav.is_pinned(tab))
+                    .disabled(tab.is_locked());
+                if nav.is_pinned(tab) && !tab.is_locked() {
+                    r = r.menu(&[t(l, "前移", "Move earlier"), t(l, "后移", "Move later")]);
+                }
+                g = g.row(r);
+            }
+            g = g.footer(t(
+                l,
+                "长按已固定的可选标签调整顺序",
+                "Hold a pinned optional tab to reorder it.",
+            ));
+        }
+        SettingsPageId::Workspace => {
+            let d = draft.get_untracked();
+            if ws.get_untracked().is_none() {
+                g = g.row(Row::new("none", t(l, "未打开工作区", "No workspace open")).static_row());
+            } else {
+                m = m.section(
+                    Section::new("ignore", t(l, "忽略规则", "Ignore rules"))
+                        .row(
+                            Row::new("gitignore", t(l, "遵循 .gitignore", "Follow .gitignore"))
+                                .switch(d.follow_gitignore),
+                        )
+                        .row(
+                            Row::new("rules", t(l, "自定义规则", "Custom rules"))
+                                .input(&d.custom_ignore, true),
+                        ),
+                );
+                m = m.section(
+                    Section::new("paths", t(l, "存储目录", "Storage"))
+                        .row(
+                            Row::new("images", t(l, "图片", "Images"))
+                                .input(&d.upload_image_path, false),
+                        )
+                        .row(
+                            Row::new("attachments", t(l, "附件", "Attachments"))
+                                .input(&d.upload_attachment_path, false),
+                        ),
+                );
+                m = m.section(
+                    Section::new("history", t(l, "历史快照", "History"))
+                        .row(Row::new("count", t(l, "保留数量", "Snapshots")).picker(
+                            &["3", "5", "10", "20"],
+                            &d.history_snapshot_count.to_string(),
+                        ))
+                        .row(
+                            Row::new("interval", t(l, "间隔（分钟）", "Interval (min)")).picker(
+                                &["1", "5", "15", "30"],
+                                &d.history_snapshot_interval_minutes.to_string(),
+                            ),
+                        ),
+                );
+                g = g.row(Row::new("apply", t(l, "保存设置", "Save settings")));
+            }
+        }
+    }
+    m.bottom_clearance = 100;
+    let model = signal(m.section(g));
+    ui::native_list(model, false, move |id, a| match (id, a) {
+        ("last", Switch(v)) => app.update_behavior(|b| b.auto_open_last_workspace = v),
+        ("save", Switch(v)) => app.update_behavior(|b| b.auto_save = v),
+        ("focus", Switch(v)) => app.update_behavior(|b| b.auto_save_focus_change = v),
+        ("first", Switch(v)) => app.update_ui_prefs(|p| p.folders_first = v),
+        ("min", Switch(v)) => app.update_ui_prefs(|p| p.mobile_nav.minimize_on_scroll = v),
+        ("tree", Choose(v)) => app.set_mobile_explorer_mode(if v == tree {
+            MobileExplorerMode::Tree
+        } else {
+            MobileExplorerMode::Layered
+        }),
+        ("lang", Choose(v)) => {
+            if let Some(x) = langs.into_iter().find(|x| x.display_label(l) == v) {
+                app.update_ui_prefs(|p| p.language = x)
+            }
+        }
+        ("layout", Choose(v)) => {
+            if let Some(x) = layouts.into_iter().find(|x| x.label(l) == v) {
+                app.set_layout_mode(x)
+            }
+        }
+        ("appearance", Choose(v)) => {
+            if let Some(x) = appearance.into_iter().find(|x| x.label(l) == v) {
+                app.update_ui_prefs(|p| p.appearance = x)
+            }
+        }
+        ("preset", Choose(v)) => {
+            if let Some((key, _)) = theme::PRESETS
+                .iter()
+                .find(|(k, _)| ThemeAccent::preset_label(k, l) == v)
+            {
+                app.update_ui_prefs(|p| p.accent = ThemeAccent::Preset(key.to_string()))
+            }
+        }
+        ("color", Color(v)) => app.update_ui_prefs(|p| p.accent = ThemeAccent::Custom(v)),
+        ("gitignore", Switch(v)) => draft.update(|d| d.follow_gitignore = v),
+        ("rules", Input(v)) => draft.update(|d| d.custom_ignore = v),
+        ("images", Input(v)) => draft.update(|d| d.upload_image_path = v),
+        ("attachments", Input(v)) => draft.update(|d| d.upload_attachment_path = v),
+        ("count", Choose(v)) => {
+            if let Ok(n) = v.parse() {
+                draft.update(|d| d.history_snapshot_count = n)
+            }
+        }
+        ("interval", Choose(v)) => {
+            if let Ok(n) = v.parse() {
+                draft.update(|d| d.history_snapshot_interval_minutes = n)
+            }
+        }
+        ("apply", Press) => {
+            if let Some(id) = ws.get_untracked() {
+                let result = app.save_workspace_settings(&id, draft.get_untracked());
+                model.update(|m| {
+                    if let Some(row) = m.row_mut("apply") {
+                        row.value = result
+                            .err()
+                            .unwrap_or_else(|| t(l, "已保存", "Saved").into())
+                    }
+                })
+            }
+        }
+        (_, action) => {
+            if let Some(tab) = MobileNavTabId::ALL
+                .into_iter()
+                .find(|tab| format!("{tab:?}") == id)
+            {
+                app.update_ui_prefs(|p| match action {
+                    Switch(v) if v != p.mobile_nav.is_pinned(tab) => {
+                        p.mobile_nav.toggle_pinned(tab);
+                    }
+                    Menu(v) => {
+                        p.mobile_nav.move_tab(
+                            tab,
+                            if v == t(l, "前移", "Move earlier") {
+                                -1
+                            } else {
+                                1
+                            },
+                        );
+                    }
+                    _ => {}
+                })
+            }
+        }
+    })
+}

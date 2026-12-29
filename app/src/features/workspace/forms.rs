@@ -22,6 +22,97 @@ pub fn create_workspace_form(
         let kind = storage_kind.get();
         let win_id = window_id.clone();
 
+        if app.resolved_layout() == crate::platform::ResolvedLayout::Mobile {
+            let mut form = ui::ListModel::default().section(
+                ui::ListSection::new("workspace-create", t(locale, "工作区", "Workspace"))
+                    .row(
+                        ui::ListRow::new("name", t(locale, "名称", "Name"))
+                            .input(name_input.get_untracked().as_ref(), false),
+                    )
+                    .row(
+                        ui::ListRow::new("storage", t(locale, "存储位置", "Storage Location"))
+                            .picker(
+                                &[
+                                    app.capabilities.managed_storage_label(locale.is_zh()),
+                                    t(locale, "外部本地目录", "External Folder"),
+                                ],
+                                if kind == StorageKind::Managed {
+                                    app.capabilities.managed_storage_label(locale.is_zh())
+                                } else {
+                                    t(locale, "外部本地目录", "External Folder")
+                                },
+                            ),
+                    ),
+            );
+            if kind == StorageKind::External {
+                form.sections[0].rows.push(
+                    ui::ListRow::new("path", t(locale, "目录路径", "Folder Path"))
+                        .input(external_path.get_untracked().as_ref(), false),
+                );
+            }
+            if let Some(error) = error_msg.get() {
+                form = form.section(
+                    ui::ListSection::new("workspace-create-error", "")
+                        .row(ui::ListRow::new("error", error).static_row()),
+                );
+            }
+            form = form.section(
+                ui::ListSection::new("submit", "").row(
+                    ui::ListRow::new("create", t(locale, "创建工作区", "Create Workspace"))
+                        .symbol("plus.circle"),
+                ),
+            );
+            let model = signal(form);
+            let window = signal(SharedString::from(window_id.clone()));
+            let list = ui::native_list(model, false, move |row_id, action| match action {
+                ui::ListAction::Input(value) if row_id == "name" => {
+                    model.update(|m| {
+                        if let Some(r) = m.row_mut(row_id) {
+                            r.value = value.clone();
+                        }
+                    });
+                    name_input.set(SharedString::from(value));
+                }
+                ui::ListAction::Input(value) if row_id == "path" => {
+                    model.update(|m| {
+                        if let Some(r) = m.row_mut(row_id) {
+                            r.value = value.clone();
+                        }
+                    });
+                    external_path.set(SharedString::from(value));
+                }
+                ui::ListAction::Choose(value) if row_id == "storage" => {
+                    storage_kind.set(
+                        if value == app.capabilities.managed_storage_label(locale.is_zh()) {
+                            StorageKind::Managed
+                        } else {
+                            StorageKind::External
+                        },
+                    );
+                }
+                ui::ListAction::Press if row_id == "create" => {
+                    let name = name_input.get_untracked();
+                    let kind = storage_kind.get_untracked();
+                    let path = external_path.get_untracked();
+                    let window = window.get_untracked();
+                    match app.create_workspace(
+                        name.as_ref(),
+                        kind,
+                        (kind == StorageKind::External).then_some(path.as_ref()),
+                    ) {
+                        Ok(created) => {
+                            error_msg.set(None);
+                            let _ = app.open_workspace_in_window(&window, &created.id);
+                            on_done();
+                        }
+                        Err(error) => error_msg.set(Some(error)),
+                    }
+                }
+                _ => {}
+            });
+            return list;
+        }
+
         view()
             .flex_col()
             .gap_4()
@@ -156,6 +247,7 @@ pub fn create_workspace_form(
                             .child(t(locale, "创建工作区", "Create Workspace")),
                     ),
             )
+            .into_element()
     })
 }
 

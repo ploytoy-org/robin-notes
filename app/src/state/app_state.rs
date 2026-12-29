@@ -58,6 +58,9 @@ pub enum ModalRequest {
     WorkspaceDetails {
         workspace_id: String,
     },
+    RebindWorkspace {
+        workspace_id: String,
+    },
     RelocateWorkspace {
         workspace_id: String,
     },
@@ -90,6 +93,7 @@ impl ModalRequest {
             Self::CreateWorkspace => "modal-create-workspace",
             Self::EditWorkspace { .. } => "modal-edit-workspace",
             Self::WorkspaceDetails { .. } => "modal-workspace-details",
+            Self::RebindWorkspace { .. } => "modal-rebind-workspace",
             Self::RelocateWorkspace { .. } => "modal-relocate-workspace",
             Self::CreateEntry {
                 is_folder: true, ..
@@ -110,6 +114,7 @@ impl ModalRequest {
             Self::CreateWorkspace => t(locale, "创建工作区", "Create Workspace"),
             Self::EditWorkspace { .. } => t(locale, "编辑工作区", "Edit Workspace"),
             Self::WorkspaceDetails { .. } => t(locale, "工作区详情", "Workspace Details"),
+            Self::RebindWorkspace { .. } => t(locale, "重新定位工作区", "Locate Workspace"),
             Self::RelocateWorkspace { .. } => t(locale, "更改存储位置", "Change Storage Location"),
             Self::CreateEntry {
                 is_folder: true, ..

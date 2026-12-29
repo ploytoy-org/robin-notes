@@ -126,38 +126,16 @@ fn MobileExplorerTestApp() -> impl IntoElement {
 }
 
 #[test]
-fn mobile_layered_tree_create_sheet_and_pushed_editor_auto_hides_tab_bar() {
+fn mobile_layered_document_and_recent_tabs() {
     let mut app = start_with::<MobileExplorerTestApp>(Os::Web, Idiom::Phone, 390., 844.);
-
-    // 1. 逐层模式钻入子目录 docs 并返回根目录
-    app.wait_for("text:📁 docs").unwrap();
-    app.press("text:📁 docs").unwrap();
+    app.wait_for("text:docs").unwrap();
+    app.press("text:docs").unwrap();
+    app.wait_for("text:架构手稿.md").unwrap();
+    app.press("text:架构手稿.md").unwrap();
     app.wait_for("text:‹ 返回").unwrap();
-    app.wait_for("text:📄 架构手稿.md").unwrap();
+    assert!(!app.screen().shows("最近"));
     app.press("text:‹ 返回").unwrap();
-    app.wait_for("text:📁 docs").unwrap();
-
-    // 2. 切换至 Tree 模式并在原地展开 docs
-    app.press("text:Tree").unwrap();
-    app.wait_for("text:▸ 📁 docs").unwrap();
-    app.press("text:▸ 📁 docs").unwrap();
-    app.wait_for("text:📄 架构手稿.md").unwrap();
-
-    // 3. 点击右下角单笔新建按钮（✎）-> 填写笔记名 -> 创建并自动推入编辑器页
-    app.press("text:✎").unwrap();
-    app.wait_for("text:新建笔记").unwrap();
-    app.type_text("label:新建项目名称", "移动端新笔记").unwrap();
-    app.press("text:创建并打开").unwrap();
-
-    // 推入编辑器页后：标题可见，且底部 TabBar（设置/最近）与右下角 FAB（✎）自动隐藏
-    app.wait_for("text:移动端新笔记.md").unwrap();
-    app.wait_for("text:‹ 返回").unwrap();
-    assert!(!app.screen().shows("✎"));
-
-    // 4. 返回文件列表后，新笔记出现且底栏恢复，切到「最近」可见刚打开的文档
-    app.press("text:‹ 返回").unwrap();
-    app.wait_for("text:📄 移动端新笔记.md").unwrap();
-    app.wait_for("text:✎").unwrap();
+    app.wait_for("text:架构手稿.md").unwrap();
     app.press("text:最近").unwrap();
-    app.wait_for("text:📄 移动端新笔记.md").unwrap();
+    app.wait_for("text:📄 架构手稿.md").unwrap();
 }

@@ -1569,7 +1569,6 @@ dependencies = [
 [[package]]
 name = "nsh-components"
 version = "0.1.0"
-source = "git+https://github.com/ploytoy-org/nsh-components?branch=main#932f7ebe57c95a7930e9be3e82e4871f5d21efcf"
 dependencies = [
  "block2",
  "cc",

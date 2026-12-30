@@ -171,6 +171,9 @@ pub struct AppState {
     pub clipboard: Signal<Option<FileClipboard>>,
     pub search_options: Signal<SearchOptions>,
     pub documents: Signal<HashMap<String, DocumentSession>>,
+    save_owner: Owner,
+    pending_saves: Stored<HashMap<String, Spawned<()>>>,
+    pub(crate) save_errors: Signal<HashMap<String, String>>,
     pub workbench_panes: Signal<HashMap<String, (PaneNode, String)>>,
     pub aux_windows: Signal<Vec<AuxEditorWindow>>,
     pub mobile_folder_stack: Signal<Vec<String>>,
@@ -348,6 +351,9 @@ impl AppState {
             clipboard: signal(None),
             search_options: signal(SearchOptions::default()),
             documents: signal(HashMap::new()),
+            save_owner: Owner::current(),
+            pending_saves: stored(HashMap::new()),
+            save_errors: signal(HashMap::new()),
             workbench_panes: signal(panes),
             aux_windows: signal(Vec::new()),
             mobile_folder_stack: signal(Vec::new()),
@@ -1240,17 +1246,62 @@ impl AppState {
         });
     }
 
+    // 任务随应用状态存活，页面重建或离开编辑器不会丢失最后一次输入。
+    pub(crate) fn schedule_auto_save(self, doc_id: &str) {
+        self.cancel_auto_save(doc_id);
+        let prefs = self.behavior.get_untracked();
+        if !prefs.auto_save {
+            return;
+        }
+        let Ok(delay) = std::time::Duration::try_from_secs_f64(prefs.auto_save_interval) else {
+            return;
+        };
+        let id = doc_id.to_owned();
+        let timer = self.save_owner.run(|| {
+            set_timeout(delay, move || {
+                self.pending_saves.with(|jobs| jobs.remove(&id));
+                if self.behavior.with_untracked(|b| b.auto_save) {
+                    self.save_dirty_document(&id);
+                }
+            })
+        });
+        self.pending_saves
+            .with(|jobs| jobs.insert(doc_id.to_owned(), timer));
+    }
+
+    fn cancel_auto_save(self, doc_id: &str) {
+        if let Some(timer) = self.pending_saves.with(|jobs| jobs.remove(doc_id)) {
+            timer.cancel();
+        }
+    }
+
+    pub(crate) fn save_on_blur(self, doc_id: &str) {
+        if self.behavior.with_untracked(|b| b.auto_save_focus_change) {
+            self.save_dirty_document(doc_id);
+        }
+    }
+
+    fn save_dirty_document(self, doc_id: &str) {
+        if self.documents.with_untracked(|docs| {
+            docs.get(doc_id)
+                .is_some_and(|d| d.kind == crate::state::EntryKind::Markdown && d.is_dirty())
+        }) && let Err(err) = self.save_document(doc_id)
+        {
+            self.save_errors.update(|errors| {
+                errors.insert(doc_id.to_owned(), err);
+            });
+        }
+    }
+
     pub fn save_document(self, doc_id: &str) -> Result<(), String> {
-        let mut saved_info = None;
-        self.documents.update(|docs| {
-            if let Some(session) = docs.get_mut(doc_id) {
-                session.saved_content = session.content.clone();
-                saved_info = Some((
+        let saved_info = self.documents.with_untracked(|docs| {
+            docs.get(doc_id).map(|session| {
+                (
                     session.workspace_id.clone(),
                     session.rel_path.clone(),
                     session.content.clone(),
-                ));
-            }
+                )
+            })
         });
         if let Some((ws_id, rel_path, content)) = saved_info {
             #[cfg(not(target_arch = "wasm32"))]
@@ -1259,6 +1310,16 @@ impl AppState {
                     &ws_id, &rel_path, &content,
                 )?;
             }
+            self.cancel_auto_save(doc_id);
+            self.save_errors.update(|errors| {
+                errors.remove(doc_id);
+            });
+            // 磁盘写入成功后再更新基线，失败时保留未保存标记，允许重试。
+            self.documents.update(|docs| {
+                if let Some(session) = docs.get_mut(doc_id) {
+                    session.saved_content.clone_from(&content);
+                }
+            });
             self.file_trees.update(|map| {
                 if let Some(tree) = map.get_mut(&ws_id) {
                     tree.update_file_content(&rel_path, content);
@@ -1646,6 +1707,10 @@ impl AppState {
     }
 
     fn purge_doc_everywhere(self, doc_id: &str) {
+        self.cancel_auto_save(doc_id);
+        self.save_errors.update(|errors| {
+            errors.remove(doc_id);
+        });
         self.documents.update(|docs| {
             docs.remove(doc_id);
         });

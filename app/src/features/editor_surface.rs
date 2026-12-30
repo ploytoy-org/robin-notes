@@ -92,6 +92,7 @@ pub fn editor_surface(
     show_inline_toolbar: bool,
 ) -> impl IntoElement {
     let save_error = signal(None::<String>);
+    let error_id = doc_id.clone();
     let doc_toolbar = doc_id.clone();
     let doc_body = doc_id.clone();
 
@@ -206,6 +207,10 @@ pub fn editor_surface(
         .child(dynamic(move || {
             save_error
                 .get()
+                .or_else(|| {
+                    app.save_errors
+                        .with(|errors| errors.get(&error_id).cloned())
+                })
                 .map(|msg| {
                     view()
                         .px_4()
@@ -312,6 +317,7 @@ pub fn editor_surface(
                     EditorViewMode::Source => {
                         let doc_val = doc_body.clone();
                         let doc_edit = doc_body.clone();
+                        let doc_blur = doc_body.clone();
                         let doc_stats = doc_body.clone();
                         view()
                             .flex_1()
@@ -339,7 +345,9 @@ pub fn editor_surface(
                                     ))
                                     .on_change(move |val: &String| {
                                         app.update_document_content(&doc_edit, val.clone());
-                                    }),
+                                        app.schedule_auto_save(&doc_edit);
+                                    })
+                                    .on_blur(move || app.save_on_blur(&doc_blur)),
                             )
                             .child(dynamic(move || {
                                 let locale = app.locale();

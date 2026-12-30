@@ -50,10 +50,13 @@ fn render_modal_body(app: AppState, owner_window_id: String, req: ModalRequest) 
         ModalRequest::Settings { initial_page } => {
             settings::desktop_settings_view(app, owner_window_id, initial_page).into_element()
         }
-        ModalRequest::WorkspaceManager => {
-            workspace::manager_view::workspace_manager_view(app, owner_window_id, true)
-                .into_element()
-        }
+        ModalRequest::WorkspaceManager => workspace::manager_view::workspace_manager_view(
+            app,
+            owner_window_id,
+            true,
+            signal(false),
+        )
+        .into_element(),
         ModalRequest::CreateWorkspace => {
             workspace::forms::create_workspace_form(app, owner_window_id, close).into_element()
         }
@@ -189,6 +192,7 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                     .flex_1()
                     .child(
                         nav_page()
+                            .header_style_with(|s| s.tint_color(|| app_theme().primary))
                             .title(title)
                             .header_transparent(true)
                             .header_background_on_scroll(true)

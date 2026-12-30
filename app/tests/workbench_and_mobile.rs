@@ -139,3 +139,60 @@ fn mobile_layered_document_and_recent_tabs() {
     app.press("text:最近").unwrap();
     app.wait_for("text:📄 架构手稿.md").unwrap();
 }
+
+#[test]
+fn mobile_search_has_native_options_and_conditional_replace() {
+    let mut app = start_with::<MobileExplorerTestApp>(Os::Web, Idiom::Phone, 390., 844.);
+    app.press("text:搜索").unwrap();
+    app.wait_for("text:区分大小写").unwrap();
+    app.wait_for("text:正则表达式").unwrap();
+    assert!(!app.screen().shows("全部替换"));
+    app.press("text:替换").unwrap();
+    app.wait_for("text:全部替换").unwrap();
+}
+
+#[test]
+fn mobile_source_auto_save_waits_for_idle_and_respects_preferences() {
+    use std::time::Duration;
+    #[component]
+    fn AutoSaveHarness() -> impl IntoElement {
+        let caps = PlatformCapabilities::from_env(Os::Web, Idiom::Phone);
+        let app = AppState::initialize(caps, "zh-CN".into(), false, false);
+        app.set_layout_mode(LayoutMode::Mobile);
+        app.open_document(MAIN_WINDOW_ID, "ws-default-notes", "README.md", None);
+        let id = "ws-default-notes::README.md";
+        app.set_document_view_mode(id, EditorViewMode::Source);
+        view()
+            .flex_1()
+            .child(render_app_root(app))
+            .child(text(move || {
+                if app.documents.with(|docs| docs[id].is_dirty()) {
+                    "尚未写入"
+                } else {
+                    "已同步内容"
+                }
+            }))
+            .child(
+                view()
+                    .on_press(move || {
+                        app.update_behavior(|b| {
+                            b.auto_save = false;
+                            b.auto_save_focus_change = false;
+                        })
+                    })
+                    .child(text("停止保存")),
+            )
+    }
+    let mut app = start_with::<AutoSaveHarness>(Os::Web, Idiom::Phone, 390., 844.);
+    app.type_text("label:Markdown 源码编辑器", "甲").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    app.type_text("label:Markdown 源码编辑器", "乙").unwrap();
+    app.wait(Duration::from_millis(600)).unwrap();
+    assert!(app.screen().shows("尚未写入"));
+    app.wait(Duration::from_millis(600)).unwrap();
+    assert!(app.screen().shows("已同步内容"));
+    app.press("text:停止保存").unwrap();
+    app.type_text("label:Markdown 源码编辑器", "丙").unwrap();
+    app.wait(Duration::from_millis(1200)).unwrap();
+    assert!(app.screen().shows("尚未写入"));
+}

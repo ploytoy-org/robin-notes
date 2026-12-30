@@ -1,7 +1,7 @@
 //! 移动端导航栈 Shell：
 //! - 常驻 `nsh_components::ui::tab_bar`（iOS 26 原生 Liquid Glass / 旧 iOS `UITabBar` / Android M3 / 桌面与 Web 回退胶囊），
 //!   推入编辑器或图片预览页时自动隐藏底栏与右下角执笔新建按钮（✎ FAB）；
-//! - 笔记主页支持「逐层文件夹页面栈」与「Tree 树形结构」自由切换，左上角根目录展示 `[工作区名 ▾]` 胶囊切换器，
+//! - 笔记主页支持「逐层文件夹页面栈」与「Tree 树形结构」自由切换，根目录展示工作区大标题与可折叠的快速切换菜单，
 //!   子目录展示 `‹ 返回` 按钮，支持全套文件 CRUD、剪贴板、多选编辑与单笔新建 Sheet；
 //! - 独立工作区管理页、移动全文搜索/替换页、最近文档页与完整设置子页面栈。
 
@@ -89,7 +89,7 @@ fn opened_note_row<'a>(
     stack.get(depth).map(String::as_str).or(document)
 }
 
-fn selection_title(locale: crate::i18n::Locale, name: &str, count: usize) -> String {
+pub(crate) fn selection_title(locale: crate::i18n::Locale, name: &str, count: usize) -> String {
     if count == 0 {
         name.to_owned()
     } else if locale.is_zh() {
@@ -117,7 +117,6 @@ fn note_selection_actions(
     selected: Signal<BTreeSet<String>>,
 ) -> impl IntoElement {
     let l = app.locale();
-    let glass = ui::ios_glass_available();
     let done = move || {
         multi_select.set(false);
         selected.set(BTreeSet::new());
@@ -185,6 +184,11 @@ fn note_selection_actions(
             },
         )
     });
+    selection_toolbar(menu, delete)
+}
+
+pub(crate) fn selection_toolbar(menu: impl IntoElement, delete: impl IntoElement) -> AnyElement {
+    let glass = ui::ios_glass_available();
     if glass {
         // 两个按钮分别定位，中间区域保留列表的滚动和点按。
         view()
@@ -223,6 +227,7 @@ fn note_selection_actions(
 /// 从笔记列表推入文档，保留列表实例和原生返回手势。
 fn native_document_page(app: AppState, window: String, id: String) -> impl IntoElement {
     let l = app.locale();
+    let blur_id = id.clone();
     let title_id = id.clone();
     let menu_id = id.clone();
     let body = if app.documents.with_untracked(|docs| {
@@ -234,6 +239,7 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
         editor_surface(app, id, false).into_element()
     };
     nav_page()
+        .header_style_with(|s| s.tint_color(|| app_theme().primary))
         .title(move || {
             SharedString::from(app.documents.with(|docs| {
                 docs.get(&title_id)
@@ -247,7 +253,10 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
                     .unwrap_or_default()
             }))
         })
-        .on_dismiss(move || app.mobile_active_doc_id.set(None))
+        .on_dismiss(move || {
+            app.save_on_blur(&blur_id);
+            app.mobile_active_doc_id.set(None);
+        })
         .header_right_items(move || {
             let mut buttons = Vec::new();
             let mut items = Vec::new();
@@ -274,6 +283,9 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
                             t(l, "预览", "Preview")
                         })
                         .on_press(move || {
+                            if !preview {
+                                app.save_on_blur(&toggle);
+                            }
                             app.set_document_view_mode(
                                 &toggle,
                                 if preview {
@@ -307,7 +319,16 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
             buttons.push(HeaderItem::symbol("ellipsis").menu(items));
             buttons
         })
-        .child(view().flex_1().pb_safe_area().child(body))
+        // 主动缩小编辑区，避免键盘把整页连同首行一起推到导航栏上方。
+        .child(
+            view()
+                .flex_1()
+                .pb(|| {
+                    let inset = nsh_components::core::element::safe_area().bottom;
+                    inset.max(nsh_components::core::element::keyboard_height())
+                })
+                .child(body),
+        )
 }
 
 fn confirm_mobile_delete(
@@ -573,14 +594,14 @@ fn render_notes_tab(
                     // 左上角工作区快速切换与管理下拉菜单（根目录展示；逐层子目录展示 ‹ 返回）
 
                     let manage = {
-                        let win = window_id.clone();
+                        let win = signal(window_id.clone());
                         move || {
                             if app.ui_prefs.with_untracked(|p| {
                                 p.mobile_nav.is_pinned(MobileNavTabId::Workspaces)
                             }) {
                                 app.mobile_active_tab.set(MobileNavTabId::Workspaces)
                             } else {
-                                app.open_modal(win.clone(), ModalRequest::WorkspaceManager);
+                                app.open_modal(win.get_untracked(), ModalRequest::WorkspaceManager);
                             }
                         }
                     };
@@ -595,7 +616,7 @@ fn render_notes_tab(
                             },
                         ),
                         Menu::new(t(locale, "工作区管理", "Manage Workspaces"))
-                            .on_select(manage.clone()),
+                            .on_select(manage),
                     ];
                     if !all_workspaces.is_empty() {
                         workspaces.push(Menu::separator());
@@ -611,9 +632,12 @@ fn render_notes_tab(
                                 }),
                         );
                     }
-                    let left = if cur_dir.is_empty() {
+                    let root = cur_dir.is_empty();
+                    let collapsed = signal(false);
+                    let left = if root {
                         vec![
-                            HeaderItem::symbol_title("chevron.down", ws_label.clone())
+                            HeaderItem::symbol("folder.badge.gearshape")
+                                .label(t(locale, "切换工作区", "Switch workspace"))
                                 .menu(workspaces),
                         ]
                     } else {
@@ -786,25 +810,7 @@ fn render_notes_tab(
                                 )
                             },
                         ));
-                        if rows.is_empty() {
-                            entries_list = entries_list.child(
-                            view()
-                                .rounded(px(14.))
-                                .p_5()
-                                .bg(|| app_theme().card)
-                                .border_1()
-                                .border_color(|| app_theme().border)
-                                .child(
-                                    text(t(
-                                        locale,
-                                        "此目录为空，点击右下角 ✎ 即可新建笔记。",
-                                        "Folder is empty. Tap ✎ at bottom-right to create a note.",
-                                    ))
-                                    .text_size(px(13.))
-                                    .text_color(|| app_theme().muted_foreground),
-                                ),
-                        );
-                        } else {
+                        {
                             let mut model = mobile_note_list_model(
                                 &rows,
                                 explorer_mode,
@@ -812,7 +818,12 @@ fn render_notes_tab(
                                 &selected_paths.get_untracked(),
                                 locale,
                             );
-                            if by_date {
+                            if rows.is_empty() {
+                                model.sections[0].rows.push(ListRow::new(
+                                    "empty",
+                                    t(locale, "此目录为空，点击右下角按钮新建笔记。", "This folder is empty. Use the bottom-right button to create a note."),
+                                ).static_row());
+                            } else if by_date {
                                 group_notes(
                                     &mut model,
                                     &rows,
@@ -845,7 +856,7 @@ fn render_notes_tab(
                                     m.editing = editing;
                                     m.bottom_clearance = if editing { 100 } else { 160 };
                                     for row in m.sections.iter_mut().flat_map(|s| &mut s.rows) {
-                                        row.selectable = editing;
+                                        row.selectable = editing && row.kind != ui::ListKind::Static;
                                         row.checked = editing && selected.contains(&row.id);
                                     }
                                     m.selected = selected;
@@ -853,9 +864,16 @@ fn render_notes_tab(
                             });
                             let action_ws = signal(ws_id.clone());
                             let action_win = signal(window_id.clone());
-                            entries_list = entries_list.child(ui::native_list(
+                            entries_list = entries_list.child(ui::native_list_with_options(
                                 model,
                                 false,
+                                if root {
+                                    ui::NativeListOptions::default()
+                                        .tint_header()
+                                        .large_title_collapsed(collapsed)
+                                } else {
+                                    ui::NativeListOptions::default().tint_header()
+                                },
                                 move |row_id: &str, action: ListAction| {
                                     let action_ws = action_ws.get_untracked();
                                     let action_win = action_win.get_untracked();
@@ -990,6 +1008,14 @@ fn render_notes_tab(
                         }
                     }
 
+                    if active_ws.is_none() {
+                        entries_list = entries_list.child(ui::native_list_with_options(
+                            signal(ListModel::default().section(ListSection::new("workspace", "")
+                                .row(ListRow::new("open", t(locale, "选择工作区", "Select Workspace")).button()))),
+                            false, ui::NativeListOptions::default().tint_header(),
+                            move |_, action| if action == ListAction::Press { manage(); },
+                        ));
+                    }
                     let fab_ws_id = active_ws.as_ref().map(|w| w.id.clone());
                     let fab_win_id = window_id.clone();
                     let fab_parent = cur_dir.clone();
@@ -999,12 +1025,9 @@ fn render_notes_tab(
                     } else {
                         entry_file_name(&cur_dir)
                     };
-                    let normal_title = if cur_dir.is_empty() {
-                        String::new()
-                    } else {
-                        name.clone()
-                    };
                     nav_page()
+                        .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                        .header_large_title(move || root && !selecting.get())
                         .header_transparent(cfg!(target_os = "ios"))
                         .header_background_on_scroll(cfg!(target_os = "ios"))
                         .header_back_visible(move || !selecting.get())
@@ -1025,12 +1048,16 @@ fn render_notes_tab(
                             SharedString::from(if selecting.get() {
                                 selection_title(locale, &name, selected_paths.with(BTreeSet::len))
                             } else {
-                                normal_title.clone()
+                                name.clone()
                             })
                         })
                         .header_left_items(move || {
                             if !selecting.get() {
-                                return left.clone();
+                                return if collapsed.get() {
+                                    Vec::new()
+                                } else {
+                                    left.clone()
+                                };
                             }
                             let all = !visible.is_empty()
                                 && selected_paths.with(|paths| paths == &visible);
@@ -1152,227 +1179,189 @@ fn render_notes_tab(
 }
 
 fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElement {
-    let notice = signal(None::<String>);
-    let query = signal(
-        app.search_options
-            .with_untracked(|options| options.query.clone()),
-    );
-    let locale = app.locale();
-    let win_replace = window_id.clone();
-    let win_results = window_id.clone();
-    let show_replace_sig = computed(move || app.search_options.with(|o| o.show_replace));
-    let flags_sig = computed(move || {
-        app.search_options
-            .with(|o| (o.case_sensitive, o.use_regex, o.show_replace))
+    let notice = signal(String::new());
+    let window = signal(window_id);
+    let model = signal(ListModel::default());
+    let matches = signal(std::collections::HashMap::new());
+    let opened = signal(None::<String>);
+    let outcome = computed(move || {
+        let ws = app.workspace_for_window(&window.get())?;
+        let results = app.search_workspace(&ws.id);
+        Some((ws.id, results))
     });
-
-    view().flex_1().child(
-        scroll().flex_1().child(
-            view()
-                .flex_col()
-                .gap_3()
-                .p_4()
-                .child(ui::search_field(
-                    query,
-                    t(locale, "搜索笔记内容...", "Search notes..."),
-                    move |value| app.search_options.update(|options| options.query = value),
-                    move || app.search_options.update(|options| options.query.clear()),
-                ))
-                .child(dynamic(move || {
-                    let value = query.get();
-                    if app.search_options.with_untracked(|o| o.query != value) {
-                        app.search_options.update(|o| o.query = value);
-                    }
-                    view().hidden()
-                }))
-                .child(dynamic(move || {
-                    let locale = app.locale();
-                    let (case_sensitive, use_regex, show_replace) = flags_sig.get();
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            ui::button()
-                                .size(ui::Size::Sm)
-                                .variant(if case_sensitive {
-                                    ui::ButtonVariant::Default
-                                } else {
-                                    ui::ButtonVariant::Secondary
-                                })
-                                .on_press(move |_: &ui::PressEvent| {
-                                    app.search_options
-                                        .update(|o| o.case_sensitive = !o.case_sensitive);
-                                })
-                                .child("Aa"),
-                        )
-                        .child(
-                            ui::button()
-                                .size(ui::Size::Sm)
-                                .variant(if use_regex {
-                                    ui::ButtonVariant::Default
-                                } else {
-                                    ui::ButtonVariant::Secondary
-                                })
-                                .on_press(move |_: &ui::PressEvent| {
-                                    app.search_options.update(|o| o.use_regex = !o.use_regex);
-                                })
-                                .child(".*"),
-                        )
-                        .child(
-                            ui::button()
-                                .size(ui::Size::Sm)
-                                .variant(if show_replace {
-                                    ui::ButtonVariant::Default
-                                } else {
-                                    ui::ButtonVariant::Ghost
-                                })
-                                .on_press(move |_: &ui::PressEvent| {
-                                    app.search_options
-                                        .update(|o| o.show_replace = !o.show_replace);
-                                })
-                                .child(t(locale, "替换", "Replace")),
-                        )
-                        .into_element()
-                }))
-                .child(dynamic(move || {
-                    if !show_replace_sig.get() {
-                        return view().hidden().into_element();
-                    }
-                    let locale = app.locale();
-                    let win_rep = win_replace.clone();
-                    view()
-                        .flex_row()
-                        .gap_2()
-                        .child(
-                            view().flex_1().child(
-                                ui::input()
-                                    .accessibility_label(t(
-                                        locale,
-                                        "移动替换内容",
-                                        "Mobile Replace Text",
-                                    ))
-                                    .value(move || {
-                                        Some(SharedString::from(
-                                            app.search_options.with(|o| o.replace.clone()),
-                                        ))
-                                    })
-                                    .placeholder(t(locale, "替换为...", "Replace with..."))
-                                    .on_change(move |v: &String| {
-                                        app.search_options.update(|o| o.replace = v.clone());
-                                    }),
-                            ),
-                        )
-                        .child(
-                            ui::button()
-                                .size(ui::Size::Sm)
-                                .on_press(move |_: &ui::PressEvent| {
-                                    if let Some(ws) = app.workspace_for_window(&win_rep) {
-                                        match app.replace_in_workspace(&ws.id, None) {
-                                            Ok(n) => notice.set(Some(format!(
-                                                "{} {n} {}",
-                                                t(locale, "已替换", "Replaced"),
-                                                t(locale, "处", "occurrence(s)")
-                                            ))),
-                                            Err(err) => notice.set(Some(err)),
-                                        }
-                                    }
-                                })
-                                .child(t(locale, "全部替换", "Replace All")),
-                        )
-                        .into_element()
-                }))
-                .child(dynamic(move || {
-                    notice
-                        .get()
-                        .map(|m| {
-                            text(m)
-                                .text_size(px(12.))
-                                .text_color(|| app_theme().primary)
-                                .into_element()
-                        })
-                        .unwrap_or_else(|| view().hidden().into_element())
-                }))
-                .child(dynamic(move || {
-                    let locale = app.locale();
-                    let Some(ws) = app.workspace_for_window(&win_results) else {
-                        return view().hidden().into_element();
-                    };
-                    let opts = app.search_options.get();
-                    let outcome = app.search_workspace(&ws.id);
-                    let mut results = view().flex_col().gap_2();
-                    if let Some(err) = outcome.error {
-                        results = results.child(
-                            text(err)
-                                .text_size(px(12.))
-                                .text_color(|| app_theme().destructive),
-                        );
-                    } else if !opts.query.is_empty() {
-                        results = results.child(
-                            text(format!(
-                                "{} {} {} {}",
-                                outcome.groups.len(),
-                                t(locale, "个文件中有", "file(s),"),
-                                outcome.total_matches,
-                                t(locale, "个结果", "match(es)")
-                            ))
-                            .text_size(px(12.))
-                            .text_color(|| app_theme().muted_foreground),
-                        );
-                        for g in outcome.groups {
-                            let mut card = view()
-                                .flex_col()
-                                .gap_1()
-                                .p_3()
-                                .rounded(px(12.))
-                                .bg(|| app_theme().card)
-                                .border_1()
-                                .border_color(|| app_theme().border)
-                                .overflow_hidden()
-                                .child(
-                                    text(format!("📄 {}", g.path))
-                                        .text_size(px(13.))
-                                        .font_weight(FontWeight::SEMIBOLD),
-                                );
-                            for m in g.matches {
-                                let win_open = win_results.clone();
-                                let ws_open = ws.id.clone();
-                                let path_open = g.path.clone();
-                                let line_no = m.line;
-                                let trimmed = m.line_text.trim();
-                                let preview: String = if trimmed.chars().count() > 36 {
-                                    format!("{}…", trimmed.chars().take(35).collect::<String>())
-                                } else {
-                                    trimmed.to_string()
-                                };
-                                card = card.child(
-                                    view().w_full().min_w(px(0.)).overflow_hidden().child(
-                                        ui::button()
-                                            .w_full()
-                                            .justify_start()
-                                            .size(ui::Size::Sm)
-                                            .variant(ui::ButtonVariant::Ghost)
-                                            .on_press(move |_: &ui::PressEvent| {
-                                                app.open_document(
-                                                    &win_open,
-                                                    &ws_open,
-                                                    &path_open,
-                                                    Some(line_no),
-                                                );
-                                            })
-                                            .child(
-                                                text(format!("L{}: {preview}", m.line))
-                                                    .text_size(px(12.))
-                                                    .truncate(),
-                                            ),
-                                    ),
-                                );
-                            }
-                            results = results.child(card);
+    effect(move || {
+        let locale = app.locale();
+        let opts = app.search_options.get();
+        let mut rows = ListModel {
+            bottom_clearance: 100,
+            ..Default::default()
+        }
+        .section(ListSection::new("query", "").row(
+            ListRow::new("query", t(locale, "搜索笔记内容", "Search notes")).search(&opts.query),
+        ))
+        .section(
+            ListSection::new("options", "")
+                .row(
+                    ListRow::new("case", t(locale, "区分大小写", "Match case"))
+                        .switch(opts.case_sensitive),
+                )
+                .row(
+                    ListRow::new("regex", t(locale, "正则表达式", "Regular expression"))
+                        .switch(opts.use_regex),
+                )
+                .row(
+                    ListRow::new("toggle", t(locale, "替换", "Replace")).switch(opts.show_replace),
+                ),
+        );
+        let result = outcome.get();
+        let count = result.as_ref().map_or(0, |(_, out)| out.total_matches);
+        if opts.show_replace {
+            rows = rows.section(
+                ListSection::new("replace", "")
+                    .row(
+                        ListRow::new("value", t(locale, "替换为", "Replace with"))
+                            .input(&opts.replace, false),
+                    )
+                    .row(
+                        ListRow::new("apply", t(locale, "全部替换", "Replace All"))
+                            .button()
+                            .disabled(count == 0),
+                    )
+                    .footer(&notice.get()),
+            );
+        }
+        let mut links = std::collections::HashMap::new();
+        let message = match result {
+            None => Some(t(locale, "请先打开工作区", "Open a workspace to search").to_owned()),
+            Some((_, out)) if out.error.is_some() => out.error,
+            Some(_) if opts.query.is_empty() => None,
+            Some(_) if count == 0 => {
+                Some(t(locale, "没有找到匹配的笔记", "No matching notes").to_owned())
+            }
+            Some((ws, out)) => {
+                let summary = if locale.is_zh() {
+                    format!("{} 个文件中有 {count} 个结果", out.groups.len())
+                } else {
+                    format!("{count} matches in {} files", out.groups.len())
+                };
+                rows.sections[1].footer = summary;
+                for group in out.groups {
+                    let mut section =
+                        ListSection::new(&format!("file:{}", group.path), &group.path);
+                    for hit in group.matches {
+                        let id = format!("hit:{}:{}:{}", hit.line, hit.column, group.path);
+                        let mut preview = hit.line_text.trim().chars().take(90).collect::<String>();
+                        if hit.line_text.trim().chars().count() > 90 {
+                            preview.push('…');
                         }
+                        section.rows.push(
+                            ListRow::new(&id, preview)
+                                .subtitle(&format!(
+                                    "{} {} · {} {}",
+                                    t(locale, "行", "Line"),
+                                    hit.line,
+                                    t(locale, "列", "Column"),
+                                    hit.column
+                                ))
+                                .navigation(),
+                        );
+                        links.insert(id, (ws.clone(), group.path.clone(), hit.line));
                     }
-                    results.into_element()
-                })),
-        ),
+                    rows.sections.push(section);
+                }
+                None
+            }
+        };
+        if let Some(message) = message {
+            rows.sections[1].footer = message;
+        }
+        rows.opened = app
+            .mobile_active_doc_id
+            .get_untracked()
+            .and_then(|_| opened.get_untracked());
+        matches.set(links);
+        model.set(rows);
+    });
+    effect(move || {
+        let key = app.mobile_active_doc_id.get().and_then(|_| opened.get());
+        if model.with_untracked(|m| m.opened != key) {
+            model.update(|m| m.opened = key);
+        }
+    });
+    ui::native_list_with_options(
+        model,
+        false,
+        ui::NativeListOptions::default().tint_header(),
+        move |id, action| {
+            let locale = app.locale();
+            notice.set(String::new());
+            match (id, action) {
+                ("query", ListAction::Input(v)) => app.search_options.update(|o| o.query = v),
+                ("case", ListAction::Switch(v)) => {
+                    app.search_options.update(|o| o.case_sensitive = v)
+                }
+                ("regex", ListAction::Switch(v)) => app.search_options.update(|o| o.use_regex = v),
+                ("toggle", ListAction::Switch(v)) => {
+                    app.search_options.update(|o| o.show_replace = v)
+                }
+                ("value", ListAction::Input(v)) => app.search_options.update(|o| o.replace = v),
+                ("apply", ListAction::Press) => {
+                    let Some((ws, results)) = outcome.get_untracked() else {
+                        return;
+                    };
+                    let options = app.search_options.get_untracked();
+                    let n = results.groups.len();
+                    let title = if locale.is_zh() {
+                        format!("替换 {n} 个文件中的全部匹配？")
+                    } else {
+                        format!("Replace all matches in {n} files?")
+                    };
+                    spawn(async move {
+                        let dialog = ui::native_dialog()
+                            .title(title)
+                            .description(t(
+                                locale,
+                                "将修改工作区中的笔记文件。",
+                                "This changes note files in the workspace.",
+                            ))
+                            .cancel("cancel", t(locale, "取消", "Cancel"))
+                            .destructive("apply", t(locale, "全部替换", "Replace All"));
+                        if let Ok(answer) = ui::show_native_dialog(dialog).await
+                            && answer.action.as_deref() == Some("apply")
+                        {
+                            if app.search_options.get_untracked() != options
+                                || outcome.get_untracked() != Some((ws.clone(), results))
+                            {
+                                notice.set(
+                                    t(
+                                        locale,
+                                        "搜索结果已更改，请重试",
+                                        "Results changed. Try again.",
+                                    )
+                                    .into(),
+                                );
+                                return;
+                            }
+                            notice.set(match app.replace_in_workspace(&ws, None) {
+                                Ok(n) => format!(
+                                    "{} {n} {}",
+                                    t(locale, "已替换", "Replaced"),
+                                    t(locale, "处", "matches")
+                                ),
+                                Err(e) => e,
+                            });
+                        }
+                    });
+                }
+                (_, ListAction::Open) => {
+                    if let Some((ws, path, line)) = matches.with_untracked(|m| m.get(id).cloned()) {
+                        opened.set(Some(id.to_owned()));
+                        app.open_document(&window.get_untracked(), &ws, &path, Some(line));
+                    }
+                }
+                _ => {}
+            }
+        },
     )
 }
 
@@ -1447,12 +1436,12 @@ fn render_mobile_recent_tab(app: AppState, window_id: String) -> impl IntoElemen
 
 fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElement {
     let page = signal(None::<SettingsPageId>);
-    let locale = app.locale();
     nav_stack()
         .flex_1()
         .child(
             nav_page()
-                .title(t(locale, "设置", "Settings"))
+                .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                .title(move || t(app.locale(), "设置", "Settings"))
                 .header_large_title(true)
                 .header_transparent(true)
                 .header_background_on_scroll(true)
@@ -1463,7 +1452,8 @@ fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElem
             move || {
                 let id = page.get().unwrap();
                 nav_page()
-                    .title(settings::settings_page_title(app, id))
+                    .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                    .title(move || settings::settings_page_title(app, id))
                     .header_transparent(cfg!(target_os = "ios"))
                     .header_background_on_scroll(cfg!(target_os = "ios"))
                     .on_dismiss(move || page.set(None))
@@ -1494,14 +1484,14 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                 let active = tab.get_untracked();
                 let win_content = win_content.clone();
                 dynamic(move || {
-                    if !(cfg!(target_os = "ios") && active == MobileNavTabId::Notes)
+                    if !(cfg!(target_os = "ios")
+                        && matches!(active, MobileNavTabId::Notes | MobileNavTabId::Search))
                         && let Some(doc_id) = app.mobile_active_doc_id.get()
                     {
                         return render_mobile_editor_page(app, win_content.clone(), doc_id)
                             .into_element();
                     }
 
-                    let locale = app.locale();
                     match active {
                         MobileNavTabId::Notes => {
                             render_notes_tab(app, win_content.clone(), multi_select, grouped)
@@ -1512,6 +1502,7 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                                 app,
                                 win_content.clone(),
                                 false,
+                                multi_select,
                             )
                             .into_element()
                         }
@@ -1519,10 +1510,29 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                             .flex_1()
                             .child(
                                 nav_page()
-                                    .title(t(locale, "搜索", "Search"))
+                                    .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                                    .title(move || t(app.locale(), "搜索", "Search"))
                                     .header_large_title(true)
+                                    .header_transparent(true)
+                                    .header_background_on_scroll(true)
                                     .child(render_mobile_search_tab(app, win_content.clone())),
                             )
+                            .child(when(
+                                move || {
+                                    cfg!(target_os = "ios")
+                                        && app.mobile_active_doc_id.get().is_some()
+                                },
+                                {
+                                    let window = win_content.clone();
+                                    move || {
+                                        let id = app
+                                            .mobile_active_doc_id
+                                            .get_untracked()
+                                            .unwrap_or_default();
+                                        native_document_page(app, window.clone(), id)
+                                    }
+                                },
+                            ))
                             .into_element(),
                         MobileNavTabId::Recent => {
                             render_mobile_recent_tab(app, win_content.clone()).into_element()

@@ -74,8 +74,8 @@ pub fn workspace_manager_view(
     app: AppState,
     window_id: String,
     close_on_open: bool,
+    selecting: Signal<bool>,
 ) -> impl IntoElement {
-    let selecting = signal(false);
     let selected_ids = signal(HashSet::<String>::new());
     let scan_notice = signal(None::<String>);
 
@@ -83,9 +83,9 @@ pub fn workspace_manager_view(
     let win_list = window_id.clone();
     let win_create = window_id.clone();
     let mobile = app.resolved_layout() == platform::ResolvedLayout::Mobile && !close_on_open;
-    let win_footer = window_id;
+    let win_footer = window_id.clone();
 
-    let body=view()
+    let body=view().relative()
         .flex_1()
         .flex_col()
         .min_h(px(420.))
@@ -242,8 +242,7 @@ pub fn workspace_manager_view(
                 let sort = app.workspace_sort.get();
                 let group = app.workspace_group.get();
                 let sections = group_workspaces(&list, sort, group, current_ms(), locale);
-                let is_selecting = selecting.get();
-                let checked = selected_ids.get();
+
 
                 if app.resolved_layout() == platform::ResolvedLayout::Mobile {
                     if sections.is_empty() {
@@ -283,14 +282,24 @@ pub fn workspace_manager_view(
                     let model = mobile_workspace_list_model(
                         &sections,
                         current_id.as_deref(),
-                        &checked,
-                        is_selecting,
+                        &selected_ids.get_untracked(),
+                        selecting.get_untracked(),
                         locale,
                     );
+                    let model = signal(model);
+                    effect(move || {
+                        let editing = selecting.get();
+                        let ids = selected_ids.get();
+                        model.update(|m| {
+                            m.editing = editing;
+                            m.selected = ids.into_iter().collect();
+                        });
+                    });
                     let win_id = signal(SharedString::from(win_list.clone()));
-                    return ui::native_list(
-                            signal(model),
+                    return ui::native_list_with_options(
+                            model,
                             false,
+                            ui::NativeListOptions::default().tint_header(),
                             move |row_id, action| match action {
                                 ListAction::Open | ListAction::Press => {
                                     let current_win = win_id.get_untracked();
@@ -354,6 +363,8 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                         ).into_element();
                 }
 
+                let is_selecting = selecting.get();
+                let checked = selected_ids.get();
                 if sections.is_empty() {
                     let win_id = win_list.clone();
                     return view()
@@ -663,6 +674,9 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                 return view().hidden().into_element();
             }
             let locale = app.locale();
+            if mobile {
+                return workspace_selection_actions(app,win_footer.clone(),selecting,selected_ids);
+            }
             let count = selected_ids.with(HashSet::len);
             let win_id = win_footer.clone();
 
@@ -709,13 +723,40 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
         .flex_1()
         .child(
             nav_page()
-                .title(t(l, "工作区", "Workspaces"))
-                .header_large_title(true)
+                .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                .title(move || {
+                    SharedString::from(crate::shells::mobile::selection_title(
+                        l,
+                        t(l, "工作区", "Workspaces"),
+                        selected_ids.with(HashSet::len),
+                    ))
+                })
+                .header_large_title(move || !selecting.get())
                 .header_transparent(true)
                 .header_background_on_scroll(true)
-                .header_left_items(vec![HeaderItem::symbol("plus").on_press(move || {
-                    app.open_modal(win_create.clone(), ModalRequest::CreateWorkspace)
-                })])
+                .header_left_items(move || {
+                    if !selecting.get() {
+                        let win = win_create.clone();
+                        return vec![HeaderItem::symbol("plus").on_press(move || {
+                            app.open_modal(win.clone(), ModalRequest::CreateWorkspace)
+                        })];
+                    }
+                    let ids = app
+                        .workspaces
+                        .with(|list| list.iter().map(|w| w.id.clone()).collect::<HashSet<_>>());
+                    let all = !ids.is_empty() && selected_ids.with(|set| set == &ids);
+                    vec![
+                        HeaderItem::new(if all {
+                            t(l, "取消全选", "Deselect All")
+                        } else {
+                            t(l, "全选", "Select All")
+                        })
+                        .disabled(ids.is_empty())
+                        .on_press(move || {
+                            selected_ids.set(if all { HashSet::new() } else { ids.clone() })
+                        }),
+                    ]
+                })
                 .header_right_items(move || {
                     if selecting.get() {
                         return vec![HeaderItem::new(t(l, "完成", "Done")).on_press(move || {
@@ -771,6 +812,117 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                 .child(body),
         )
         .into_element()
+}
+
+fn workspace_selection_actions(
+    app: AppState,
+    window: String,
+    selecting: Signal<bool>,
+    selected: Signal<HashSet<String>>,
+) -> AnyElement {
+    let l = app.locale();
+    let win = window.clone();
+    let done = move || {
+        selected.update(HashSet::clear);
+        selecting.set(false);
+    };
+    let menu = dynamic(move || {
+        let single =
+            selected.with(|ids| (ids.len() == 1).then(|| ids.iter().next().unwrap().clone()));
+        let mut items = vec![DropdownItem::new(
+            "details",
+            t(l, "查看详情", "View Details"),
+        )];
+        if single
+            .as_ref()
+            .is_some_and(|id| app.can_edit_workspace(&win, id))
+        {
+            items.push(DropdownItem::new(
+                "edit",
+                t(l, "编辑工作区", "Edit Workspace"),
+            ));
+        }
+        let win = win.clone();
+        ui::dropdown()
+            .native(Some(true))
+            .label(t(l, "更多操作", "More Actions"))
+            .disabled(single.is_none())
+            .trigger(ui::system_button_with_size(
+                "",
+                ui::SystemButtonStyle::Glass,
+                single.is_none(),
+                (48., 48.),
+                Some("ellipsis"),
+                || {},
+            ))
+            .items(items)
+            .on_select(move |key: &SharedString| {
+                let Some(workspace_id) = single.clone() else {
+                    return;
+                };
+                let request = match key.as_str() {
+                    "edit" => ModalRequest::EditWorkspace { workspace_id },
+                    "details" => ModalRequest::WorkspaceDetails { workspace_id },
+                    _ => return,
+                };
+                done();
+                app.open_modal(win.clone(), request);
+            })
+    });
+    let delete = dynamic(move || {
+        let win = window.clone();
+        ui::system_button_with_size(
+            "",
+            ui::SystemButtonStyle::DestructiveGlass,
+            selected.with(HashSet::is_empty),
+            (48., 48.),
+            Some("trash"),
+            move || {
+                let ids = selected.get_untracked();
+                let win = win.clone();
+                if ids.is_empty() {
+                    return;
+                }
+                spawn(async move {
+                    let count = ids.len();
+                    let title = if l.is_zh() {
+                        format!("移除选中的 {count} 个工作区？")
+                    } else {
+                        format!("Remove {count} selected workspace(s)?")
+                    };
+                    let dialog = ui::native_dialog()
+                        .title(title)
+                        .description(t(
+                            l,
+                            "仅从列表中移除，保留磁盘文件。",
+                            "Files on disk will be kept.",
+                        ))
+                        .cancel("cancel", t(l, "取消", "Cancel"))
+                        .destructive("remove", t(l, "移除", "Remove"));
+                    if let Ok(answer) = ui::show_native_dialog(dialog).await
+                        && answer.action.as_deref() == Some("remove")
+                    {
+                        for id in ids {
+                            if let Err(err) = app.remove_workspace(&win, &id, false) {
+                                let _ = ui::show_native_dialog(
+                                    ui::native_dialog()
+                                        .title(err)
+                                        .cancel("ok", t(l, "好", "OK")),
+                                )
+                                .await;
+                                return;
+                            }
+                            selected.update(|set| {
+                                set.remove(&id);
+                            });
+                        }
+                        done();
+                    }
+                });
+            },
+        )
+    });
+    crate::shells::mobile::selection_toolbar(menu, delete)
 }
 
 #[cfg(test)]

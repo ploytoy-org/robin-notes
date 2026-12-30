@@ -130,15 +130,20 @@ pub fn mobile_settings_home(
                 model.update(|m| m.opened = opened);
             }
         });
-        ui::native_list(model, false, move |row_id, action| {
-            if matches!(action, ListAction::Open | ListAction::Press)
-                && let Some(meta) = SETTINGS_PAGES
-                    .iter()
-                    .find(|page| format!("{:?}", page.id) == row_id)
-            {
-                page.set(Some(meta.id));
-            }
-        })
+        ui::native_list_with_options(
+            model,
+            false,
+            ui::NativeListOptions::default().tint_header(),
+            move |row_id, action| {
+                if matches!(action, ListAction::Open | ListAction::Press)
+                    && let Some(meta) = SETTINGS_PAGES
+                        .iter()
+                        .find(|page| format!("{:?}", page.id) == row_id)
+                {
+                    page.set(Some(meta.id));
+                }
+            },
+        )
     })
 }
 

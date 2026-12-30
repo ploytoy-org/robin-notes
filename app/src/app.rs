@@ -50,7 +50,9 @@ fn build_workbench_window_attrs(always_on_top: bool) -> WindowAttributes {
 }
 
 fn render_shell_for_window(app: AppState, window_id: String) -> impl IntoElement {
-    dynamic(move || match app.resolved_layout() {
+    // 仅当实际布局变化时重建外壳，保留其他偏好更新期间的导航栈。
+    let layout = computed(move || app.resolved_layout());
+    dynamic(move || match layout.get() {
         ResolvedLayout::Desktop => {
             desktop_shell::desktop_workbench(app, window_id.clone()).into_element()
         }

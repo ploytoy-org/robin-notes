@@ -1029,7 +1029,9 @@ pub fn mobile_page(app: AppState, window: String, page: SettingsPageId) -> AnyEl
     ui::native_list_with_options(
         model,
         false,
-        ui::NativeListOptions::default().tint_header(),
+        ui::NativeListOptions::default()
+            .navigation_page()
+            .tint_header(),
         move |id, a| {
             let l = app.locale();
             if page == SettingsPageId::Workspace && id != "apply" {

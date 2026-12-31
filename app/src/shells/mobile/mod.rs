@@ -23,6 +23,27 @@ use nsh_components::{
 use nsh_components::{core::element::header::HeaderItem, ui::DropdownItem};
 use std::collections::BTreeSet;
 
+/// 移动端分组列表页画布底色：浅色为 `#f2f2f7` 柔和浅灰衬托白色卡片，深色为纯黑，
+/// 避免 Android Material 3 动态壁纸表面色透出。
+pub(crate) fn mobile_grouped_bg() -> Hsla {
+    nsh_components::core::element::color(AdaptiveColor::new(rgb(0xf2f2f7), rgb(0x000000)))
+}
+
+/// 统一移动端 `NavPage` 导航栏配色：所有平台主色着 tint，Android 显式指定底色与文字色以隔离系统动态壁纸色。
+pub(crate) fn styled_mobile_nav_page() -> nsh_components::core::element::NavPage {
+    nav_page()
+        .header_style_with(|s| {
+            let s = s.tint_color(|| app_theme().primary);
+            if cfg!(target_os = "android") {
+                s.bg(|| app_theme().background)
+                    .text_color(|| app_theme().foreground)
+            } else {
+                s
+            }
+        })
+        .tint_header()
+}
+
 /// 将文件树可见行转换为 NativeList 模型。行 ID 使用工作区相对路径，供事件回调稳定定位。
 fn mobile_note_list_model(
     rows: &[(crate::state::ExplorerEntry, usize, bool)],
@@ -238,9 +259,7 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
     } else {
         editor_surface(app, id, false).into_element()
     };
-    nav_page()
-        .header_style_with(|s| s.tint_color(|| app_theme().primary))
-        .tint_header()
+    styled_mobile_nav_page()
         .title(move || {
             SharedString::from(app.documents.with(|docs| {
                 docs.get(&title_id)
@@ -865,10 +884,13 @@ fn render_notes_tab(
                                 false,
                                 if root {
                                     ui::NativeListOptions::default()
+                                        .navigation_page()
                                         .tint_header()
                                         .large_title_collapsed(title_collapsed)
                                 } else {
-                                    ui::NativeListOptions::default().tint_header()
+                                    ui::NativeListOptions::default()
+                                        .navigation_page()
+                                        .tint_header()
                                 },
                                 move |row_id: &str, action: ListAction| {
                                     let action_ws = action_ws.get_untracked();
@@ -1008,7 +1030,7 @@ fn render_notes_tab(
                         entries_list = entries_list.child(ui::native_list_with_options(
                             signal(ListModel::default().section(ListSection::new("workspace", "")
                                 .row(ListRow::new("open", t(locale, "选择工作区", "Select Workspace")).button()))),
-                            false, ui::NativeListOptions::default().tint_header(),
+                            false, ui::NativeListOptions::default().navigation_page().tint_header(),
                             move |_, action| if action == ListAction::Press { manage(); },
                         ));
                     }
@@ -1029,12 +1051,11 @@ fn render_notes_tab(
                     let android_right_dir = cur_dir.clone();
                     let android_right_visible = visible.clone();
 
-                    nav_page()
-                        .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                    styled_mobile_nav_page()
                         .header_title_align(nsh_components::core::HeaderTitleAlign::Center)
                         .header_large_title(move || root && !selecting.get())
-                        .header_transparent(cfg!(target_os = "ios"))
-                        .header_background_on_scroll(cfg!(target_os = "ios"))
+                        .header_transparent(true)
+                        .header_background_on_scroll(true)
                         .header_back_visible(move || !selecting.get())
                         .pop_on_swipe(move || !selecting.get())
                         .on_dismiss(move || {
@@ -1381,6 +1402,7 @@ fn render_notes_tab(
                                 .relative()
                                 .flex_1()
                                 .flex_col()
+                                .bg(mobile_grouped_bg)
                                 .when_some(clipboard_bar, |v, bar| v.child(bar))
                                 .child(entries_list)
                                 .when_some(multi_bar, |v, bar| v.child(bar))
@@ -1706,6 +1728,7 @@ fn render_mobile_recent_tab(app: AppState, window_id: String) -> impl IntoElemen
         view()
             .flex_1()
             .flex_col()
+            .bg(|| app_theme().background)
             .child(
                 view()
                     .px_4()
@@ -1728,25 +1751,33 @@ fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElem
     nav_stack()
         .flex_1()
         .child(
-            nav_page()
-                .header_style_with(|s| s.tint_color(|| app_theme().primary))
+            styled_mobile_nav_page()
                 .title(move || t(app.locale(), "设置", "Settings"))
                 .header_large_title(true)
                 .header_transparent(true)
                 .header_background_on_scroll(true)
-                .child(settings::mobile_settings_home(app, window_id.clone(), page)),
+                .child(
+                    view()
+                        .flex_1()
+                        .bg(mobile_grouped_bg)
+                        .child(settings::mobile_settings_home(app, window_id.clone(), page)),
+                ),
         )
         .child(when(
             move || page.get().is_some(),
             move || {
                 let id = page.get().unwrap();
-                nav_page()
-                    .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                styled_mobile_nav_page()
                     .title(move || settings::settings_page_title(app, id))
-                    .header_transparent(cfg!(target_os = "ios"))
-                    .header_background_on_scroll(cfg!(target_os = "ios"))
+                    .header_transparent(true)
+                    .header_background_on_scroll(true)
                     .on_dismiss(move || page.set(None))
-                    .child(settings::pages::mobile_page(app, window_id.clone(), id))
+                    .child(
+                        view()
+                            .flex_1()
+                            .bg(mobile_grouped_bg)
+                            .child(settings::pages::mobile_page(app, window_id.clone(), id)),
+                    )
             },
         ))
 }
@@ -1795,34 +1826,37 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                             )
                             .into_element()
                         }
-                        MobileNavTabId::Search => nav_stack()
-                            .flex_1()
-                            .child(
-                                nav_page()
-                                    .header_style_with(|s| s.tint_color(|| app_theme().primary))
-                                    .title(move || t(app.locale(), "搜索", "Search"))
-                                    .header_large_title(true)
-                                    .header_transparent(true)
-                                    .header_background_on_scroll(true)
-                                    .child(render_mobile_search_tab(app, win_content.clone())),
-                            )
-                            .child(when(
-                                move || {
-                                    cfg!(target_os = "ios")
-                                        && app.mobile_active_doc_id.get().is_some()
-                                },
-                                {
-                                    let window = win_content.clone();
+                        MobileNavTabId::Search => {
+                            nav_stack()
+                                .flex_1()
+                                .child(
+                                    styled_mobile_nav_page()
+                                        .title(move || t(app.locale(), "搜索", "Search"))
+                                        .header_large_title(true)
+                                        .header_transparent(true)
+                                        .header_background_on_scroll(true)
+                                        .child(view().flex_1().bg(mobile_grouped_bg).child(
+                                            render_mobile_search_tab(app, win_content.clone()),
+                                        )),
+                                )
+                                .child(when(
                                     move || {
-                                        let id = app
-                                            .mobile_active_doc_id
-                                            .get_untracked()
-                                            .unwrap_or_default();
-                                        native_document_page(app, window.clone(), id)
-                                    }
-                                },
-                            ))
-                            .into_element(),
+                                        cfg!(target_os = "ios")
+                                            && app.mobile_active_doc_id.get().is_some()
+                                    },
+                                    {
+                                        let window = win_content.clone();
+                                        move || {
+                                            let id = app
+                                                .mobile_active_doc_id
+                                                .get_untracked()
+                                                .unwrap_or_default();
+                                            native_document_page(app, window.clone(), id)
+                                        }
+                                    },
+                                ))
+                                .into_element()
+                        }
                         MobileNavTabId::Recent => {
                             render_mobile_recent_tab(app, win_content.clone()).into_element()
                         }

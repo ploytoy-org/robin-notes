@@ -90,7 +90,8 @@ pub fn workspace_manager_view(
         .flex_1()
         .flex_col()
         .min_h(px(420.))
-        .bg(|| app_theme().background)
+        .when(mobile, |v| v.bg(crate::shells::mobile::mobile_grouped_bg))
+        .when(!mobile, |v| v.bg(|| app_theme().background))
         .text_color(|| app_theme().foreground)
         .child(dynamic(move || {
             let locale = app.locale();
@@ -718,7 +719,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
         return body.into_element();
     }
     use nsh_components::{
-        base::{nav_page, nav_stack},
+        base::nav_stack,
         core::element::{desktop::MenuItem as Menu, header::HeaderItem},
     };
     let l = app.locale();
@@ -726,8 +727,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
     nav_stack()
         .flex_1()
         .child(
-            nav_page()
-                .header_style_with(|s| s.tint_color(|| app_theme().primary))
+            crate::shells::mobile::styled_mobile_nav_page()
                 .header_title_align(nsh_components::core::HeaderTitleAlign::Center)
                 .title(move || {
                     SharedString::from(crate::shells::mobile::selection_title(

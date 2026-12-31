@@ -303,7 +303,11 @@ pub fn workspace_manager_view(
                             false,
                             ui::NativeListOptions::default()
                                 .navigation_page()
-                                .tint_header(),
+                                .tint_header()
+                                .on_exit_edit(move || {
+                                    selecting.set(false);
+                                    selected_ids.update(HashSet::clear);
+                                }),
                             move |row_id, action| match action {
                                 ListAction::Open | ListAction::Press => {
                                     let current_win = win_id.get_untracked();
@@ -1003,14 +1007,12 @@ fn workspace_selection_actions(
             .native(Some(true))
             .label(t(l, "更多操作", "More Actions"))
             .disabled(single.is_none())
-            .trigger(ui::system_button_with_size(
-                "",
-                ui::SystemButtonStyle::Glass,
-                single.is_none(),
-                (48., 48.),
-                Some("ellipsis"),
-                || {},
-            ))
+            .trigger(
+                ui::selection_toolbar_button(t(l, "更多", "More"), || {})
+                    .icon(ui::IconName::Ellipsis)
+                    .symbol("ellipsis")
+                    .disabled(single.is_none()),
+            )
             .items(items)
             .on_select(move |key: &SharedString| {
                 let Some(workspace_id) = single.clone() else {
@@ -1027,58 +1029,55 @@ fn workspace_selection_actions(
     });
     let delete = dynamic(move || {
         let win = window.clone();
-        ui::system_button_with_size(
-            "",
-            ui::SystemButtonStyle::DestructiveGlass,
-            selected.with(HashSet::is_empty),
-            (48., 48.),
-            Some("trash"),
-            move || {
-                let ids = selected.get_untracked();
-                let win = win.clone();
-                if ids.is_empty() {
-                    return;
-                }
-                spawn(async move {
-                    let count = ids.len();
-                    let title = if l.is_zh() {
-                        format!("移除选中的 {count} 个工作区？")
-                    } else {
-                        format!("Remove {count} selected workspace(s)?")
-                    };
-                    let dialog = ui::native_dialog()
-                        .title(title)
-                        .description(t(
-                            l,
-                            "仅从列表中移除，保留磁盘文件。",
-                            "Files on disk will be kept.",
-                        ))
-                        .cancel("cancel", t(l, "取消", "Cancel"))
-                        .destructive("remove", t(l, "移除", "Remove"));
-                    if let Ok(answer) = ui::show_native_dialog(dialog).await
-                        && answer.action.as_deref() == Some("remove")
-                    {
-                        for id in ids {
-                            if let Err(err) = app.remove_workspace(&win, &id, false) {
-                                let _ = ui::show_native_dialog(
-                                    ui::native_dialog()
-                                        .title(err)
-                                        .cancel("ok", t(l, "好", "OK")),
-                                )
-                                .await;
-                                return;
-                            }
-                            selected.update(|set| {
-                                set.remove(&id);
-                            });
+        ui::selection_toolbar_button(t(l, "删除", "Delete"), move || {
+            let ids = selected.get_untracked();
+            let win = win.clone();
+            if ids.is_empty() {
+                return;
+            }
+            spawn(async move {
+                let count = ids.len();
+                let title = if l.is_zh() {
+                    format!("移除选中的 {count} 个工作区？")
+                } else {
+                    format!("Remove {count} selected workspace(s)?")
+                };
+                let dialog = ui::native_dialog()
+                    .title(title)
+                    .description(t(
+                        l,
+                        "仅从列表中移除，保留磁盘文件。",
+                        "Files on disk will be kept.",
+                    ))
+                    .cancel("cancel", t(l, "取消", "Cancel"))
+                    .destructive("remove", t(l, "移除", "Remove"));
+                if let Ok(answer) = ui::show_native_dialog(dialog).await
+                    && answer.action.as_deref() == Some("remove")
+                {
+                    for id in ids {
+                        if let Err(err) = app.remove_workspace(&win, &id, false) {
+                            let _ = ui::show_native_dialog(
+                                ui::native_dialog()
+                                    .title(err)
+                                    .cancel("ok", t(l, "好", "OK")),
+                            )
+                            .await;
+                            return;
                         }
-                        done();
+                        selected.update(|set| {
+                            set.remove(&id);
+                        });
                     }
-                });
-            },
-        )
+                    done();
+                }
+            });
+        })
+        .icon(ui::IconName::Trash2)
+        .symbol("trash")
+        .tone(ui::SelectionToolbarTone::Destructive)
+        .disabled(selected.with(HashSet::is_empty))
     });
-    crate::shells::mobile::selection_toolbar(menu, delete)
+    ui::selection_toolbar(menu, delete).into_element()
 }
 
 #[cfg(test)]

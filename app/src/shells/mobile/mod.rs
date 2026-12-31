@@ -120,6 +120,14 @@ pub(crate) fn selection_title(locale: crate::i18n::Locale, name: &str, count: us
     }
 }
 
+const MOBILE_COMPOSE_SVG: &str = concat!(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' ",
+    "stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>",
+    "<path d='M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7'/>",
+    "<path d='M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z'/>",
+    "</svg>"
+);
+
 fn note_selection_menu(locale: crate::i18n::Locale, count: usize) -> Vec<DropdownItem> {
     if count != 1 {
         return Vec::new();
@@ -152,18 +160,12 @@ fn note_selection_actions(
             .label(t(l, "更多操作", "More Actions"))
             .disabled(disabled)
             .native(Some(true))
-            .trigger(ui::system_button_with_size(
-                if cfg!(target_os = "ios") {
-                    ""
-                } else {
-                    t(l, "更多", "More")
-                },
-                ui::SystemButtonStyle::Glass,
-                disabled,
-                (48., 48.),
-                Some("ellipsis"),
-                || {},
-            ))
+            .trigger(
+                ui::selection_toolbar_button(t(l, "更多", "More"), || {})
+                    .icon(ui::IconName::Ellipsis)
+                    .symbol("ellipsis")
+                    .disabled(disabled),
+            )
             .items(items)
             .on_select(move |id: &SharedString| {
                 let paths = selected.get_untracked();
@@ -187,62 +189,18 @@ fn note_selection_actions(
     });
     let delete = dynamic(move || {
         let ws = delete_ws.clone();
-        ui::system_button_with_size(
-            if cfg!(target_os = "ios") {
-                ""
-            } else {
-                t(l, "删除", "Delete")
-            },
-            ui::SystemButtonStyle::DestructiveGlass,
-            selected.with(BTreeSet::is_empty),
-            (48., 48.),
-            Some("trash"),
-            move || {
-                let paths = selected.get_untracked();
-                if !paths.is_empty() {
-                    confirm_mobile_delete(app, ws.clone(), paths.into_iter().collect(), done);
-                }
-            },
-        )
+        ui::selection_toolbar_button(t(l, "删除", "Delete"), move || {
+            let paths = selected.get_untracked();
+            if !paths.is_empty() {
+                confirm_mobile_delete(app, ws.clone(), paths.into_iter().collect(), done);
+            }
+        })
+        .icon(ui::IconName::Trash2)
+        .symbol("trash")
+        .tone(ui::SelectionToolbarTone::Destructive)
+        .disabled(selected.with(BTreeSet::is_empty))
     });
-    selection_toolbar(menu, delete)
-}
-
-pub(crate) fn selection_toolbar(menu: impl IntoElement, delete: impl IntoElement) -> AnyElement {
-    let glass = ui::ios_glass_available();
-    if glass {
-        // 两个按钮分别定位，中间区域保留列表的滚动和点按。
-        view()
-            .absolute()
-            .left(px(0.))
-            .right(px(0.))
-            .bottom(px(12.))
-            .mb_safe_area()
-            .h(px(48.))
-            .pointer_events(PointerEvents::BoxNone)
-            .child(view().absolute().bottom(px(0.)).left(px(20.)).child(menu))
-            .child(
-                view()
-                    .absolute()
-                    .bottom(px(0.))
-                    .right(px(20.))
-                    .child(delete),
-            )
-            .into_element()
-    } else {
-        view()
-            .flex_row()
-            .justify_between()
-            .px_4()
-            .py_1()
-            .pb_safe_area()
-            .bg(|| app_theme().card)
-            .border_t_1()
-            .border_color(|| app_theme().border)
-            .child(menu)
-            .child(delete)
-            .into_element()
-    }
+    ui::selection_toolbar(menu, delete)
 }
 
 /// 从笔记列表推入文档，保留列表实例和原生返回手势。
@@ -879,6 +837,10 @@ fn render_notes_tab(
                             });
                             let action_ws = signal(ws_id.clone());
                             let action_win = signal(window_id.clone());
+                            let exit_note_edit = move || {
+                                multi_select.set(false);
+                                selected_paths.set(BTreeSet::new());
+                            };
                             entries_list = entries_list.child(ui::native_list_with_options(
                                 model,
                                 false,
@@ -887,10 +849,12 @@ fn render_notes_tab(
                                         .navigation_page()
                                         .tint_header()
                                         .large_title_collapsed(title_collapsed)
+                                        .on_exit_edit(exit_note_edit)
                                 } else {
                                     ui::NativeListOptions::default()
                                         .navigation_page()
                                         .tint_header()
+                                        .on_exit_edit(exit_note_edit)
                                 },
                                 move |row_id: &str, action: ListAction| {
                                     let action_ws = action_ws.get_untracked();
@@ -1058,6 +1022,7 @@ fn render_notes_tab(
                         .header_background_on_scroll(true)
                         .header_back_visible(move || !selecting.get())
                         .pop_on_swipe(move || !selecting.get())
+                        .pop_on_back(move || !selecting.get())
                         .on_dismiss(move || {
                             if !dismiss_dir.is_empty()
                                 && app
@@ -1419,63 +1384,47 @@ fn render_notes_tab(
                                             let id = id.clone();
                                             let fab_parent = fab_parent.clone();
                                             let fab_win_id = fab_win_id.clone();
-                                            let legacy_ios = cfg!(target_os = "ios")
-                                                && !ui::ios_glass_available();
-                                            let (style, bottom) = if legacy_ios {
-                                                // 传统 UITabBar 高 49pt，按钮下方留 16pt，另算设备安全区。
-                                                (ui::SystemButtonStyle::Filled, 49. + 16.)
-                                            } else if cfg!(target_os = "ios") {
-                                                (ui::SystemButtonStyle::ProminentGlass, 108.)
-                                            } else {
-                                                (ui::SystemButtonStyle::Glass, 18.)
-                                            };
-                                            view()
-                                                .absolute()
-                                                .right(px(20.))
-                                                .bottom(px(bottom))
-                                                .when(legacy_ios, |v| v.mb_safe_area())
-                                                .child(ui::system_button_with_size(
-                                                    "",
-                                                    style,
-                                                    false,
-                                                    (52., 52.),
-                                                    Some("square.and.pencil"),
-                                                    move || {
-                                                        let name = app.file_trees.with_untracked(
-                                                            |trees| {
-                                                                trees.get(&id).map(|tree| {
-                                                                    tree.unique_name_in(
-                                                                        &fab_parent,
-                                                                        t(
-                                                                            locale,
-                                                                            "未命名.md",
-                                                                            "Untitled.md",
-                                                                        ),
-                                                                    )
-                                                                })
+                                            ui::floating_action_button(
+                                                ui::FabIcon::Svg(MOBILE_COMPOSE_SVG),
+                                                t(locale, "新建笔记", "New Note"),
+                                                move || {
+                                                    let name = app.file_trees.with_untracked(
+                                                        |trees| {
+                                                            trees.get(&id).map(|tree| {
+                                                                tree.unique_name_in(
+                                                                    &fab_parent,
+                                                                    t(
+                                                                        locale,
+                                                                        "未命名.md",
+                                                                        "Untitled.md",
+                                                                    ),
+                                                                )
+                                                            })
+                                                        },
+                                                    );
+                                                    if name.is_none_or(|name| {
+                                                        app.create_note_entry(
+                                                            &fab_win_id,
+                                                            &id,
+                                                            &fab_parent,
+                                                            &name,
+                                                            true,
+                                                        )
+                                                        .is_err()
+                                                    }) {
+                                                        app.open_modal(
+                                                            fab_win_id.clone(),
+                                                            ModalRequest::CreateEntry {
+                                                                workspace_id: id.clone(),
+                                                                parent_dir: fab_parent.clone(),
+                                                                is_folder: false,
                                                             },
                                                         );
-                                                        if name.is_none_or(|name| {
-                                                            app.create_note_entry(
-                                                                &fab_win_id,
-                                                                &id,
-                                                                &fab_parent,
-                                                                &name,
-                                                                true,
-                                                            )
-                                                            .is_err()
-                                                        }) {
-                                                            app.open_modal(
-                                                                fab_win_id.clone(),
-                                                                ModalRequest::CreateEntry {
-                                                                    workspace_id: id.clone(),
-                                                                    parent_dir: fab_parent.clone(),
-                                                                    is_folder: false,
-                                                                },
-                                                            );
-                                                        }
-                                                    },
-                                                ))
+                                                    }
+                                                },
+                                            )
+                                            .symbol("square.and.pencil")
+                                            .above_tab_bar(true)
                                         },
                                     ))
                                 }),

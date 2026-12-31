@@ -104,22 +104,19 @@ fn render_modal_body(app: AppState, owner_window_id: String, req: ModalRequest) 
 
 /// 顶层统一模态/原生子窗口宿主。
 pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
-    dynamic(move || {
-        let Some((owner_win, req)) = app.active_modal.get() else {
-            return view().hidden().into_element();
-        };
-
-        let locale = app.locale();
-        let title = req.title(locale);
-        let layout = app.resolved_layout();
-
-        // 1. 桌面 OS：自动使用 NSH 同引擎原生子窗口（WindowKind::Dialog）
-        if app.capabilities.supports_multi_window {
+    // 1. 桌面 OS：自动使用 NSH 同引擎原生子窗口（WindowKind::Dialog）
+    if app.capabilities.supports_multi_window {
+        return dynamic(move || {
+            let Some((owner_win, req)) = app.active_modal.get() else {
+                return view().hidden().into_element();
+            };
+            let locale = app.locale();
+            let title = req.title(locale);
             let win_id = req.window_id();
             let size = modal_default_size(&req);
             let owner = owner_win.clone();
             let req_clone = req.clone();
-            return desktop::window()
+            desktop::window()
                 .id(win_id)
                 .kind(WindowKind::Dialog)
                 .parent(owner.clone())
@@ -139,14 +136,36 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                         .text_color(|| app_theme().foreground)
                         .child(render_modal_body(app, owner.clone(), req_clone.clone()))
                 })
-                .into_element();
-        }
+                .into_element()
+        })
+        .into_element();
+    }
 
-        // 2. 移动端 / Web 处于桌面布局模式（如 iPad 桌面工作台）：自动回退为应用内居中 ui::dialog()
-        if layout == ResolvedLayout::Desktop {
-            let owner = owner_win.clone();
-            let req_clone = req.clone();
-            return ui::dialog()
+    // 2/3. 移动端与 Web：
+    // - 移动布局下常驻挂载 `ui::native_sheet().open(signal)` 并保留关闭动画期间的最后一次模态内容，
+    //   确保点击背景、下滑或点击按钮关闭时完整播放原生收起动画；
+    // - iOS 与 Android 统一使用 `nav_stack() + styled_mobile_nav_page()`，对齐 Gallery NativeSheet 样式。
+    let last_modal = signal(None::<(String, ModalRequest)>);
+    effect(move || {
+        if let Some(current) = app.active_modal.get() {
+            last_modal.set(Some(current));
+        }
+    });
+    let sheet_open = computed(move || {
+        app.resolved_layout() == ResolvedLayout::Mobile && app.active_modal.with(Option::is_some)
+    });
+
+    view()
+        .child(dynamic(move || {
+            if app.resolved_layout() != ResolvedLayout::Desktop {
+                return view().hidden().into_element();
+            }
+            let Some((owner_win, req)) = app.active_modal.get() else {
+                return view().hidden().into_element();
+            };
+            let locale = app.locale();
+            let title = req.title(locale);
+            ui::dialog()
                 .open(Some(true))
                 .on_open_change(move |event: &ui::DialogEvent| {
                     if let ui::DialogEvent::OpenChange(false, _) = event {
@@ -167,68 +186,47 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                                         .child(t(locale, "关闭", "Close")),
                                 ),
                         )
-                        .child(render_modal_body(app, owner, req_clone)),
+                        .child(render_modal_body(app, owner_win, req)),
                 )
-                .into_element();
-        }
-
-        // 3. 移动布局模式：使用 NativeSheet 承载表单与详情
-        let owner = owner_win.clone();
-        let req_clone = req.clone();
-        ui::native_sheet()
-            .open(true)
-            .detents(vec![SheetDetent::Medium, SheetDetent::Large])
-            .close_label(Some(SharedString::from(t(locale, "关闭", "Close"))))
-            .on_open_change(move |open: &bool| {
-                if !*open {
-                    app.close_modal();
-                }
-            })
-            .child(if cfg!(target_os = "ios") {
-                use nsh_components::base::{nav_page, nav_stack};
-                nav_stack()
-                    .flex_1()
-                    .child(
-                        nav_page()
-                            .header_style_with(|s| s.tint_color(|| app_theme().primary))
-                            .title(title)
-                            .header_transparent(true)
-                            .header_background_on_scroll(true)
-                            .child(render_modal_body(app, owner, req_clone)),
-                    )
-                    .into_element()
-            } else {
-                view()
-                    .flex_1()
-                    .flex_col()
-                    .bg(|| app_theme().background)
-                    .child(
-                        view()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .px_4()
-                            .py_3()
-                            .child(view().w(px(44.)))
-                            .child(
-                                text(title)
-                                    .text_size(px(17.))
-                                    .font_weight(FontWeight::SEMIBOLD),
-                            )
-                            .child(ui::system_button_with_size(
-                                "",
-                                ui::SystemButtonStyle::Glass,
-                                false,
-                                (44., 44.),
-                                Some("xmark"),
-                                move || app.close_modal(),
-                            )),
-                    )
-                    .child(render_modal_body(app, owner, req_clone))
-                    .into_element()
-            })
-            .into_element()
-    })
+                .into_element()
+        }))
+        .child(
+            ui::native_sheet()
+                .open(sheet_open)
+                .detents(vec![SheetDetent::Medium, SheetDetent::Large])
+                .default_detent(SheetDetent::Medium)
+                .panel_background(|| Some(crate::shells::mobile::mobile_grouped_bg()))
+                .close_label(move || Some(SharedString::from(t(app.locale(), "关闭", "Close"))))
+                .on_open_change(move |open: &bool| {
+                    if !*open {
+                        app.close_modal();
+                    }
+                })
+                .child(dynamic(move || {
+                    let Some((owner, req)) = last_modal.get() else {
+                        return view().hidden().into_element();
+                    };
+                    let locale = app.locale();
+                    let title = req.title(locale);
+                    use nsh_components::base::nav_stack;
+                    nav_stack()
+                        .flex_1()
+                        .child(
+                            crate::shells::mobile::styled_mobile_nav_page()
+                                .title(title)
+                                .header_transparent(true)
+                                .header_background_on_scroll(true)
+                                .child(
+                                    view()
+                                        .flex_1()
+                                        .bg(crate::shells::mobile::mobile_grouped_bg)
+                                        .child(render_modal_body(app, owner, req)),
+                                ),
+                        )
+                        .into_element()
+                })),
+        )
+        .into_element()
 }
 
 fn mobile_form(app: AppState, win: String, req: ModalRequest) -> AnyElement {
@@ -371,7 +369,9 @@ fn mobile_form(app: AppState, win: String, req: ModalRequest) -> AnyElement {
     ui::native_list_with_options(
         model,
         false,
-        ui::NativeListOptions::default().tint_header(),
+        ui::NativeListOptions::default()
+            .navigation_page()
+            .tint_header(),
         move |id, a| match (id, a) {
             ("input", ListAction::Input(v) | ListAction::Choose(v)) => {
                 model.update(|m| {

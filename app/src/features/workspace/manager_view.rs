@@ -722,11 +722,13 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
         core::element::{desktop::MenuItem as Menu, header::HeaderItem},
     };
     let l = app.locale();
+    let win_create_android = win_create.clone();
     nav_stack()
         .flex_1()
         .child(
             nav_page()
                 .header_style_with(|s| s.tint_color(|| app_theme().primary))
+                .header_title_align(nsh_components::core::HeaderTitleAlign::Center)
                 .title(move || {
                     SharedString::from(crate::shells::mobile::selection_title(
                         l,
@@ -811,6 +813,152 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                             }),
                         ),
                     ])]
+                })
+                .when(cfg!(target_os = "android"), |page| {
+                    let win_create_android = win_create_android.clone();
+                    page.header_left(dynamic(move || {
+                        if !selecting.get() {
+                            let win = win_create_android.clone();
+                            return ui::button()
+                                .variant(ui::ButtonVariant::Ghost)
+                                .size(ui::Size::Sm)
+                                .icon_only(true)
+                                .accessibility_label(t(l, "创建工作区", "Create Workspace"))
+                                .on_press(move |_: &_| {
+                                    app.open_modal(win.clone(), ModalRequest::CreateWorkspace)
+                                })
+                                .child(
+                                    ui::icon()
+                                        .name(ui::IconName::Plus)
+                                        .w(px(20.))
+                                        .h(px(20.))
+                                        .text_color(|| app_theme().primary),
+                                )
+                                .into_element();
+                        }
+                        let ids = app
+                            .workspaces
+                            .with(|list| list.iter().map(|w| w.id.clone()).collect::<HashSet<_>>());
+                        let all = !ids.is_empty() && selected_ids.with(|set| set == &ids);
+                        ui::button()
+                            .variant(ui::ButtonVariant::Ghost)
+                            .size(ui::Size::Sm)
+                            .disabled(ids.is_empty())
+                            .on_press(move |_: &_| {
+                                selected_ids.set(if all { HashSet::new() } else { ids.clone() })
+                            })
+                            .child(
+                                text(if all {
+                                    t(l, "取消全选", "Deselect All")
+                                } else {
+                                    t(l, "全选", "Select All")
+                                })
+                                .text_color(|| app_theme().primary),
+                            )
+                            .into_element()
+                    }))
+                    .header_right(dynamic(move || {
+                        if selecting.get() {
+                            return ui::button()
+                                .variant(ui::ButtonVariant::Ghost)
+                                .size(ui::Size::Sm)
+                                .on_press(move |_: &_| {
+                                    selecting.set(false);
+                                    selected_ids.update(HashSet::clear);
+                                })
+                                .child(
+                                    text(t(l, "完成", "Done")).text_color(|| app_theme().primary),
+                                )
+                                .into_element();
+                        }
+                        let sort = app.workspace_sort.get();
+                        let group = app.workspace_group.get();
+                        let actions = vec![
+                            DropdownItem::new("select", t(l, "选择", "Select")),
+                            DropdownItem::new("scan", t(l, "扫描工作区", "Scan")),
+                            DropdownItem::submenu(
+                                t(l, "排序方式", "Sort By"),
+                                WorkspaceSortMode::ALL.iter().copied().enumerate().map(
+                                    |(idx, m)| {
+                                        DropdownItem::new(format!("sort:{idx}"), m.label(l))
+                                            .checked(m == sort)
+                                    },
+                                ),
+                            )
+                            .single_selection(true),
+                            DropdownItem::submenu(
+                                t(l, "分组方式", "Group By"),
+                                WorkspaceGroupMode::ALL.iter().copied().enumerate().map(
+                                    |(idx, m)| {
+                                        DropdownItem::new(format!("group:{idx}"), m.label(l))
+                                            .checked(m == group)
+                                    },
+                                ),
+                            )
+                            .single_selection(true),
+                        ];
+                        ui::dropdown()
+                            .label(t(l, "更多操作", "More Actions"))
+                            .native_trigger(false)
+                            .trigger(
+                                view()
+                                    .flex_row()
+                                    .items_center()
+                                    .justify_center()
+                                    .px_2()
+                                    .py_1()
+                                    .rounded_full()
+                                    .child(
+                                        ui::icon()
+                                            .name(ui::IconName::Ellipsis)
+                                            .w(px(20.))
+                                            .h(px(20.))
+                                            .text_color(|| app_theme().primary),
+                                    ),
+                            )
+                            .items(actions)
+                            .on_select(move |id: &SharedString| match id.as_str() {
+                                "select" => selecting.set(true),
+                                "scan" => {
+                                    let result = app.scan_managed_workspaces();
+                                    let message = result
+                                        .map(|r| {
+                                            format!(
+                                                "{} {} · {} {}",
+                                                t(l, "已扫描", "Scanned"),
+                                                r.scanned_count,
+                                                t(l, "新登记", "Registered"),
+                                                r.registered_count
+                                            )
+                                        })
+                                        .unwrap_or_else(|e| e);
+                                    spawn(async move {
+                                        let _ = ui::show_native_dialog(
+                                            ui::native_dialog()
+                                                .title(message)
+                                                .cancel("ok", t(l, "好", "OK")),
+                                        )
+                                        .await;
+                                    });
+                                }
+                                other => {
+                                    if let Some(idx) = other
+                                        .strip_prefix("sort:")
+                                        .and_then(|s| s.parse::<usize>().ok())
+                                        && let Some(&mode) = WorkspaceSortMode::ALL.get(idx)
+                                    {
+                                        app.workspace_sort.set(mode);
+                                    } else if let Some(idx) = other
+                                        .strip_prefix("group:")
+                                        .and_then(|s| s.parse::<usize>().ok())
+                                        && let Some(&mode) = WorkspaceGroupMode::ALL.get(idx)
+                                    {
+                                        app.workspace_group.set(mode);
+                                    }
+                                }
+                            })
+                            .into_element()
+                    }))
                 })
                 .child(body),
         )

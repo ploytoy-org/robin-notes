@@ -64,52 +64,57 @@ pub fn create_workspace_form(
             );
             let model = signal(form);
             let window = signal(SharedString::from(window_id.clone()));
-            let list = ui::native_list(model, false, move |row_id, action| match action {
-                ui::ListAction::Input(value) if row_id == "name" => {
-                    model.update(|m| {
-                        if let Some(r) = m.row_mut(row_id) {
-                            r.value = value.clone();
-                        }
-                    });
-                    name_input.set(SharedString::from(value));
-                }
-                ui::ListAction::Input(value) if row_id == "path" => {
-                    model.update(|m| {
-                        if let Some(r) = m.row_mut(row_id) {
-                            r.value = value.clone();
-                        }
-                    });
-                    external_path.set(SharedString::from(value));
-                }
-                ui::ListAction::Choose(value) if row_id == "storage" => {
-                    storage_kind.set(
-                        if value == app.capabilities.managed_storage_label(locale.is_zh()) {
-                            StorageKind::Managed
-                        } else {
-                            StorageKind::External
-                        },
-                    );
-                }
-                ui::ListAction::Press if row_id == "create" => {
-                    let name = name_input.get_untracked();
-                    let kind = storage_kind.get_untracked();
-                    let path = external_path.get_untracked();
-                    let window = window.get_untracked();
-                    match app.create_workspace(
-                        name.as_ref(),
-                        kind,
-                        (kind == StorageKind::External).then_some(path.as_ref()),
-                    ) {
-                        Ok(created) => {
-                            error_msg.set(None);
-                            let _ = app.open_workspace_in_window(&window, &created.id);
-                            on_done();
-                        }
-                        Err(error) => error_msg.set(Some(error)),
+            let list = ui::native_list_with_options(
+                model,
+                false,
+                ui::NativeListOptions::default().tint_header(),
+                move |row_id, action| match action {
+                    ui::ListAction::Input(value) if row_id == "name" => {
+                        model.update(|m| {
+                            if let Some(r) = m.row_mut(row_id) {
+                                r.value = value.clone();
+                            }
+                        });
+                        name_input.set(SharedString::from(value));
                     }
-                }
-                _ => {}
-            });
+                    ui::ListAction::Input(value) if row_id == "path" => {
+                        model.update(|m| {
+                            if let Some(r) = m.row_mut(row_id) {
+                                r.value = value.clone();
+                            }
+                        });
+                        external_path.set(SharedString::from(value));
+                    }
+                    ui::ListAction::Choose(value) if row_id == "storage" => {
+                        storage_kind.set(
+                            if value == app.capabilities.managed_storage_label(locale.is_zh()) {
+                                StorageKind::Managed
+                            } else {
+                                StorageKind::External
+                            },
+                        );
+                    }
+                    ui::ListAction::Press if row_id == "create" => {
+                        let name = name_input.get_untracked();
+                        let kind = storage_kind.get_untracked();
+                        let path = external_path.get_untracked();
+                        let window = window.get_untracked();
+                        match app.create_workspace(
+                            name.as_ref(),
+                            kind,
+                            (kind == StorageKind::External).then_some(path.as_ref()),
+                        ) {
+                            Ok(created) => {
+                                error_msg.set(None);
+                                let _ = app.open_workspace_in_window(&window, &created.id);
+                                on_done();
+                            }
+                            Err(error) => error_msg.set(Some(error)),
+                        }
+                    }
+                    _ => {}
+                },
+            );
             return list;
         }
 

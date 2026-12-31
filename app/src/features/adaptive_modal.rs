@@ -178,16 +178,14 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
         ui::native_sheet()
             .open(true)
             .detents(vec![SheetDetent::Medium, SheetDetent::Large])
+            .close_label(Some(SharedString::from(t(locale, "关闭", "Close"))))
             .on_open_change(move |open: &bool| {
                 if !*open {
                     app.close_modal();
                 }
             })
             .child(if cfg!(target_os = "ios") {
-                use nsh_components::{
-                    base::{nav_page, nav_stack},
-                    core::element::header::HeaderItem,
-                };
+                use nsh_components::base::{nav_page, nav_stack};
                 nav_stack()
                     .flex_1()
                     .child(
@@ -196,11 +194,6 @@ pub fn adaptive_modal_host(app: AppState) -> impl IntoElement {
                             .title(title)
                             .header_transparent(true)
                             .header_background_on_scroll(true)
-                            .header_right_items(vec![
-                                HeaderItem::symbol("xmark")
-                                    .label(t(locale, "关闭", "Close"))
-                                    .on_press(move || app.close_modal()),
-                            ])
                             .child(render_modal_body(app, owner, req_clone)),
                     )
                     .into_element()
@@ -375,68 +368,82 @@ fn mobile_form(app: AppState, win: String, req: ModalRequest) -> AnyElement {
     let input = signal(initial);
     let req = signal(req);
     let win = signal(win);
-    ui::native_list(model, false, move |id, a| match (id, a) {
-        ("input", ListAction::Input(v) | ListAction::Choose(v)) => {
-            model.update(|m| {
-                if let Some(r) = m.row_mut(id) {
-                    r.value = v.clone();
-                }
-            });
-            input.set(v)
-        }
-        ("submit", ListAction::Press) => {
-            let v = input.get_untracked();
-            let v = v.trim();
-            let w = win.get_untracked();
-            let res = match req.get_untracked() {
-                CreateEntry {
-                    workspace_id,
-                    parent_dir,
-                    is_folder,
-                } => {
-                    if is_folder {
-                        app.create_folder_entry(&workspace_id, &parent_dir, v)
-                            .map(|_| ())
-                    } else {
-                        app.create_note_entry(&w, &workspace_id, &parent_dir, v, true)
-                            .map(|_| ())
+    ui::native_list_with_options(
+        model,
+        false,
+        ui::NativeListOptions::default().tint_header(),
+        move |id, a| match (id, a) {
+            ("input", ListAction::Input(v) | ListAction::Choose(v)) => {
+                model.update(|m| {
+                    if let Some(r) = m.row_mut(id) {
+                        r.value = v.clone();
                     }
-                }
-                RenameEntry {
-                    workspace_id,
-                    rel_path,
-                } => app
-                    .rename_file_entry(&workspace_id, &rel_path, v)
-                    .map(|_| ()),
-                TransferEntries {
-                    workspace_id,
-                    paths,
-                    copy,
-                } => app
-                    .transfer_file_entries(&workspace_id, &paths, v.trim_start_matches('/'), copy)
-                    .map(|_| ()),
-                EditWorkspace { workspace_id } => app.rename_workspace(&w, &workspace_id, v),
-                RelocateWorkspace { workspace_id } => app.relocate_workspace(&w, &workspace_id, v),
-                #[cfg(not(target_arch = "wasm32"))]
-                RebindWorkspace { workspace_id } if app.can_edit_workspace(&w, &workspace_id) => {
-                    use crate::state::workspace_state::core_bridge;
-                    core_bridge::rebind_external(&workspace_id, v).map(|_| {
-                        if let Some(list) = core_bridge::list_workspaces() {
-                            app.workspaces.set(list);
-                        }
-                    })
-                }
-                _ => Err(t(l, "当前无法执行该操作", "Action unavailable").into()),
-            };
-            match res {
-                Ok(()) => app.close_modal(),
-                Err(e) => model.update(|m| {
-                    m.sections.retain(|s| s.id != "error");
-                    m.sections
-                        .push(Section::new("error", "").row(Row::new("error", e).static_row()));
-                }),
+                });
+                input.set(v)
             }
-        }
-        _ => {}
-    })
+            ("submit", ListAction::Press) => {
+                let v = input.get_untracked();
+                let v = v.trim();
+                let w = win.get_untracked();
+                let res = match req.get_untracked() {
+                    CreateEntry {
+                        workspace_id,
+                        parent_dir,
+                        is_folder,
+                    } => {
+                        if is_folder {
+                            app.create_folder_entry(&workspace_id, &parent_dir, v)
+                                .map(|_| ())
+                        } else {
+                            app.create_note_entry(&w, &workspace_id, &parent_dir, v, true)
+                                .map(|_| ())
+                        }
+                    }
+                    RenameEntry {
+                        workspace_id,
+                        rel_path,
+                    } => app
+                        .rename_file_entry(&workspace_id, &rel_path, v)
+                        .map(|_| ()),
+                    TransferEntries {
+                        workspace_id,
+                        paths,
+                        copy,
+                    } => app
+                        .transfer_file_entries(
+                            &workspace_id,
+                            &paths,
+                            v.trim_start_matches('/'),
+                            copy,
+                        )
+                        .map(|_| ()),
+                    EditWorkspace { workspace_id } => app.rename_workspace(&w, &workspace_id, v),
+                    RelocateWorkspace { workspace_id } => {
+                        app.relocate_workspace(&w, &workspace_id, v)
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    RebindWorkspace { workspace_id }
+                        if app.can_edit_workspace(&w, &workspace_id) =>
+                    {
+                        use crate::state::workspace_state::core_bridge;
+                        core_bridge::rebind_external(&workspace_id, v).map(|_| {
+                            if let Some(list) = core_bridge::list_workspaces() {
+                                app.workspaces.set(list);
+                            }
+                        })
+                    }
+                    _ => Err(t(l, "当前无法执行该操作", "Action unavailable").into()),
+                };
+                match res {
+                    Ok(()) => app.close_modal(),
+                    Err(e) => model.update(|m| {
+                        m.sections.retain(|s| s.id != "error");
+                        m.sections
+                            .push(Section::new("error", "").row(Row::new("error", e).static_row()));
+                    }),
+                }
+            }
+            _ => {}
+        },
+    )
 }

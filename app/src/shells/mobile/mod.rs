@@ -560,6 +560,8 @@ fn render_notes_tab(
             move |path, _| {
                 let window_id = window_id.clone();
                 let selected_paths = signal(BTreeSet::<String>::new());
+                // 状态与导航页同寿命，刷新文件树时不重置。列表只报告折叠，按钮由页面统一渲染。
+                let title_collapsed = signal(false);
                 let selecting = computed(move || {
                     multi_select.get()
                         && (app.ui_prefs.with(|p| p.mobile_explorer_mode)
@@ -861,7 +863,7 @@ fn render_notes_tab(
                                 if root {
                                     ui::NativeListOptions::default()
                                         .tint_header()
-                                        .collapsing_leading_title(ws_label.clone())
+                                        .large_title_collapsed(title_collapsed)
                                 } else {
                                     ui::NativeListOptions::default().tint_header()
                                 },
@@ -1048,12 +1050,13 @@ fn render_notes_tab(
                                     return Vec::new();
                                 }
                                 let icon = MobileNavTabId::Workspaces.sf_symbol();
-                                let item = if !cfg!(target_os = "ios") {
+                                let item = if !cfg!(target_os = "ios") || title_collapsed.get() {
                                     HeaderItem::symbol(icon)
                                 } else {
                                     HeaderItem::symbol_title(icon, workspace_name.as_str())
                                 };
                                 return vec![item
+                                    .key("notes.workspace-menu")
                                     .label(format!(
                                         "{}，{}",
                                         t(locale, "切换工作区", "Switch workspace"),

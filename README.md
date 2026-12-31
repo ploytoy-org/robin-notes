@@ -18,7 +18,7 @@
 
 ## 项目结构
 
-- [app/](app/)：`robin-notes-app`，NSH `0.11` 应用入口与跨平台界面（基于 `nsh-components` 与 `robin-notes-core`）。
+- [app/](app/)：`robin-notes-app`，NSH `0.12` 应用入口与跨平台界面（基于 `nsh-components` 与 `robin-notes-core`）。
 - [crates/core/](crates/core/)：`robin-notes-core`，工作区管理、配置、索引搜索、历史快照与本地存储核心（元信息目录为 `.robin/`）。
 - [crates/utils/](crates/utils/)：`robin-notes-utils`，桌面平台文件系统与 Shell 辅助工具。
 - [platform/ios/](platform/ios/) 与 [platform/android/](platform/android/)：由 `nsh-build` 初始化和维护的移动端原生工程。
@@ -27,8 +27,10 @@
 
 ### 环境准备
 
+将适配 NSH 0.12 的 `nsh-components` 放在本仓库的同级目录。两个应用共用该目录，组件库通过 Git 固定官方 `nsh-ui` 0.3.0 的提交 `6f92c7b`。首次解析依赖需要访问 GitHub。
+
 - Rust nightly 工具链（支持 Edition 2024）
-- [NSH CLI](https://github.com/longbridge/nsh) `0.11.1`
+- [NSH CLI](https://github.com/longbridge/nsh) `0.12.0`
 - [nsh-build](https://github.com/ploytoy-org/nsh-build) 与 [app-scripts](https://github.com/ploytoy-org/app-scripts)
 
 ```sh

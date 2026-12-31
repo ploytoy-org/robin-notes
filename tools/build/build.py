@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Robin Notes 跨平台构建、版本校验与发布产物打包脚本（基于 NSH 0.11.1 + nsh-build）。"""
+"""Robin Notes 跨平台构建、版本校验与发布产物打包脚本（基于 NSH 0.12.0 + nsh-build）。"""
 
 from __future__ import annotations
 

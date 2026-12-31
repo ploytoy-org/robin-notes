@@ -1,5 +1,7 @@
 # Robin Notes 工具链与打包脚本
 
+发布工作流会并排检出应用与 `ploytoy-org/nsh-components`。建议将仓库变量 `NSH_COMPONENTS_REV` 固定到已同步 NSH 0.12 的组件库提交。留空时使用组件库默认分支。仅存在于本机的改动不会进入 CI。
+
 项目根目录的 [app_scripts.toml](../app_scripts.toml) 管理常用命令、图标生成和版本发布。
 
 `sh run <cmd>`（Linux / macOS）与 `.\run.cmd <cmd>`（Windows）直接转交 `app-scripts run`。
@@ -33,7 +35,7 @@
 CI（[.github/workflows/release.yml](../.github/workflows/release.yml)）与本地发布均通过 Python 脚本统一编排：
 
 - `python3 tools/build/build.py check [--tag vX.Y.Z]`：校验 `nsh.json`、`Cargo.toml`、`Cargo.lock`、Android Gradle 与 iOS Xcode 版本和构建号一致。
-- `python3 tools/build/build.py package --platform <windows-x64|windows-arm64|linux-x64|apple|android|web> --out artifacts`：按平台执行 NSH `0.11.1` / `nsh-build` 打包。
+- `python3 tools/build/build.py package --platform <windows-x64|windows-arm64|linux-x64|apple|android|web> --out artifacts`：按平台执行 NSH `0.12.0` / `nsh-build` 打包。
 - `python3 tools/build/build.py finalize --dir installers [--tag vX.Y.Z]`：校验全部 9 个平台安装包结构与架构，统一重命名并生成 `SHA256SUMS`。
 - `python3 tools/build/changelog.py --tag vX.Y.Z`：基于标准 Conventional Commits（`feat:`、`fix:`、`perf:`、`refactor:`、`docs:`、`revert:` 及 `!` 破坏性变更）生成 GitHub Release 说明。
 - `python3 tools/build/test_build.py`：运行脚本单元测试。

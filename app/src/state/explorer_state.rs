@@ -222,11 +222,11 @@ impl WorkspaceFileTree {
         let ts = now_ms();
         let readme = if locale.is_zh() {
             format!(
-                "# {workspace_name} · 知更笔记\n\n一只守在本地数字花园里的知更鸟——纯 Markdown 本地优先存储。\n\n## 核心特性\n\n- 纯文件系统存储，天然兼容 Git 与 NAS。\n- 全 Rust 跨平台原生架构（NSH 0.11 + nsh-components）。\n- 桌面端 VS Code 式工作台、四向分屏与毫秒级多窗口。\n\n## 快速开始\n\n点击左侧文件树或移动端右下角执笔按钮即可创建新笔记。\n"
+                "# {workspace_name} · 知更笔记\n\n一只守在本地数字花园里的知更鸟——纯 Markdown 本地优先存储。\n\n## 核心特性\n\n- 纯文件系统存储，天然兼容 Git 与 NAS。\n- 全 Rust 跨平台原生架构（NSH 0.12 + nsh-components）。\n- 桌面端 VS Code 式工作台、四向分屏与毫秒级多窗口。\n\n## 快速开始\n\n点击左侧文件树或移动端右下角执笔按钮即可创建新笔记。\n"
             )
         } else {
             format!(
-                "# {workspace_name} · Robin Notes\n\nA local-first Markdown notebook built entirely in Rust.\n\n## Highlights\n\n- Plain filesystem storage, compatible with Git and NAS.\n- Cross-platform native UI via NSH 0.11 + nsh-components.\n- Multi-window workbench, four-way split tabs, and mobile glass TabBar.\n\n## Getting Started\n\nCreate a new note from the file tree or mobile FAB.\n"
+                "# {workspace_name} · Robin Notes\n\nA local-first Markdown notebook built entirely in Rust.\n\n## Highlights\n\n- Plain filesystem storage, compatible with Git and NAS.\n- Cross-platform native UI via NSH 0.12 + nsh-components.\n- Multi-window workbench, four-way split tabs, and mobile glass TabBar.\n\n## Getting Started\n\nCreate a new note from the file tree or mobile FAB.\n"
             )
         };
         let notes_doc = if locale.is_zh() {

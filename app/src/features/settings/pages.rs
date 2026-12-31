@@ -818,7 +818,7 @@ fn render_about_page(app: AppState) -> impl IntoElement {
                         .font_weight(FontWeight::BOLD),
                 )
                 .child(
-                    text(format!("v{} · NSH 0.11 + nsh-components", env!("CARGO_PKG_VERSION")))
+                    text(format!("v{} · NSH 0.12 + nsh-components", env!("CARGO_PKG_VERSION")))
                         .text_size(px(13.))
                         .text_color(|| app_theme().muted_foreground),
                 )

@@ -1,12 +1,12 @@
 # NSH 移动端构建指南
 
-iOS 与 Android 原生工程均位于 [platform/](../platform/)，使用 `nsh-build` 模板 3、native 协议 2（NSH `0.11.1`），可直接用 Xcode 或 Android Studio 打开和调试。
+iOS 与 Android 原生工程均位于 [platform/](../platform/)，使用 `nsh-build` 模板 3、native 协议 2（NSH `0.12.0`），可直接用 Xcode 或 Android Studio 打开和调试。
 
 ## 准备环境
 
 | 平台 | 推荐配置 |
 | --- | --- |
-| 通用 | Rust nightly（Edition 2024）、NSH CLI `0.11.1`、`nsh-build`、`app-scripts` |
+| 通用 | Rust nightly（Edition 2024）、NSH CLI `0.12.0`、`nsh-build`、`app-scripts` |
 | iOS | macOS、Xcode、iOS 15+ 最低部署版本 |
 | Android | JDK 17、Android SDK 36、NDK `27.0.12077973`、minSdk 26 |
 

@@ -19,7 +19,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          path: application
+      - uses: actions/checkout@v7
+        with:
+          repository: ploytoy-org/nsh-components
+          ref: ${{ vars.NSH_COMPONENTS_REV }}
+          path: nsh-components
+          persist-credentials: false
       - name: 校验版本与构建脚本
+        working-directory: application
         run: |
           python3 tools/build/test_build.py
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
@@ -46,6 +54,7 @@ jobs:
     defaults:
       run:
         shell: bash
+        working-directory: application
     env:
       RUSTUP_TOOLCHAIN: nightly
       CARGO_INCREMENTAL: '0'
@@ -55,8 +64,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          path: application
+      - uses: actions/checkout@v7
+        with:
+          repository: ploytoy-org/nsh-components
+          ref: ${{ vars.NSH_COMPONENTS_REV }}
+          path: nsh-components
+          persist-credentials: false
 
-      - name: 安装 Rust 和 NSH 0.11.1
+      - name: 安装 Rust 和 NSH 0.12.0
         run: |
           if [[ "$RUNNER_OS-$RUNNER_ARCH" == Windows-ARM64 ]]; then
             rustup set default-host aarch64-pc-windows-msvc
@@ -107,8 +123,8 @@ jobs:
         with:
           name: android-extra
           path: |
-            dist/android/*/app-release.aab
-            dist/android/*/native-debug-symbols.zip
+            application/dist/android/*/app-release.aab
+            application/dist/android/*/native-debug-symbols.zip
           retention-days: 7
           overwrite: true
           compression-level: 0
@@ -117,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: robin-notes-${{ matrix.platform }}
-          path: artifacts/
+          path: application/artifacts/
           overwrite: true
           if-no-files-found: error
           compression-level: 0

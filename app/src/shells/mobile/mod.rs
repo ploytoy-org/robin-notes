@@ -559,8 +559,6 @@ fn render_notes_tab(
             |path| path.clone(),
             move |path, _| {
                 let window_id = window_id.clone();
-                // 切换工作区或刷新目录时 UIKit 会复用列表，折叠状态与导航页同寿命。
-                let collapsed = signal(false);
                 let selected_paths = signal(BTreeSet::<String>::new());
                 let selecting = computed(move || {
                     multi_select.get()
@@ -863,7 +861,7 @@ fn render_notes_tab(
                                 if root {
                                     ui::NativeListOptions::default()
                                         .tint_header()
-                                        .large_title_collapsed(collapsed)
+                                        .collapsing_leading_title(ws_label.clone())
                                 } else {
                                     ui::NativeListOptions::default().tint_header()
                                 },
@@ -1050,7 +1048,7 @@ fn render_notes_tab(
                                     return Vec::new();
                                 }
                                 let icon = MobileNavTabId::Workspaces.sf_symbol();
-                                let item = if collapsed.get() || !cfg!(target_os = "ios") {
+                                let item = if !cfg!(target_os = "ios") {
                                     HeaderItem::symbol(icon)
                                 } else {
                                     HeaderItem::symbol_title(icon, workspace_name.as_str())

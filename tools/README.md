@@ -20,6 +20,16 @@
 | `sh run test` / `lint` / `fmt` | 运行测试、Clippy 严格检查与代码格式检查 |
 | `sh run release --dry-run` | 预览版本升级与 `CHANGELOG.md` 变更 |
 
+## iOS 工作区菜单回归检查
+
+在模拟器启动 Robin Notes 和 WebDriverAgent 会话，打开测试工作区的分层笔记列表并回顶。准备足够多的行，让大标题可以完全收起。将命令中的名称换成首屏可见的测试文件夹和笔记。
+
+```sh
+python3 tools/ios/test_workspace_menu.py --port 8100 R8-Group R8-01.md
+```
+
+脚本比较首次显示、逐个点按进入并返回、上滑和回顶时的导航栏高度与菜单宽度。图标模式保留工作区名称作为辅助功能标签，不能只校验文字。iOS 27.2 上需覆盖首次返回后的再次滚动。
+
 ## 图标源文件（`tools/assets/icons/`）
 
 - `robin_bird_dark.svg`：深炭黑折纸鸟身无损矢量（透明底，适配浅色系背景与衍生主题图标）。

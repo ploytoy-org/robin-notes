@@ -41,8 +41,8 @@ fn mobile_workspace_list_model(
     for section in sections {
         let mut list_section = ListSection::new(&section.key, &section.title);
         for workspace in &section.items {
-            let status = (current_workspace_id == Some(workspace.id.as_str()))
-                .then(|| t(locale, "当前工作区", "Current Workspace"));
+            let is_current = current_workspace_id == Some(workspace.id.as_str());
+            let status = is_current.then(|| t(locale, "当前工作区", "Current Workspace"));
             let subtitle = status.map_or_else(
                 || workspace.native_path.clone(),
                 |status| format!("{status} · {}", workspace.native_path),
@@ -54,6 +54,7 @@ fn mobile_workspace_list_model(
                         crate::state::StorageKind::Managed => "internaldrive",
                         crate::state::StorageKind::External => "folder",
                     })
+                    .checked(is_current)
                     .selectable(true)
                     .menu(&[
                         t(locale, "查看详情", "View Details"),
@@ -299,7 +300,9 @@ pub fn workspace_manager_view(
                     return ui::native_list_with_options(
                             model,
                             false,
-                            ui::NativeListOptions::default().tint_header(),
+                            ui::NativeListOptions::default()
+                                .navigation_page()
+                                .tint_header(),
                             move |row_id, action| match action {
                                 ListAction::Open | ListAction::Press => {
                                     let current_win = win_id.get_untracked();

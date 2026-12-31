@@ -133,7 +133,9 @@ pub fn mobile_settings_home(
         ui::native_list_with_options(
             model,
             false,
-            ui::NativeListOptions::default().tint_header(),
+            ui::NativeListOptions::default()
+                .navigation_page()
+                .tint_header(),
             move |row_id, action| {
                 if matches!(action, ListAction::Open | ListAction::Press)
                     && let Some(meta) = SETTINGS_PAGES

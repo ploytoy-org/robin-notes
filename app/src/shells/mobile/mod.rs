@@ -18,7 +18,7 @@ use nsh_components::{
     core::element::desktop::MenuItem as Menu,
     core::prelude::*,
     theme::theme as app_theme,
-    ui::{self, ListAction, ListModel, ListRow, ListSection, TabBarItem, TabIcon},
+    ui::{self, ListAction, ListModel, ListRow, ListSection, NavPageExt, TabBarItem, TabIcon},
 };
 use nsh_components::{core::element::header::HeaderItem, ui::DropdownItem};
 use std::collections::BTreeSet;
@@ -240,6 +240,7 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
     };
     nav_page()
         .header_style_with(|s| s.tint_color(|| app_theme().primary))
+        .tint_header()
         .title(move || {
             SharedString::from(app.documents.with(|docs| {
                 docs.get(&title_id)
@@ -1296,7 +1297,9 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
     ui::native_list_with_options(
         model,
         false,
-        ui::NativeListOptions::default().tint_header(),
+        ui::NativeListOptions::default()
+            .navigation_page()
+            .tint_header(),
         move |id, action| {
             let locale = app.locale();
             notice.set(String::new());

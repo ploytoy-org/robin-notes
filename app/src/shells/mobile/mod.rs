@@ -1132,7 +1132,7 @@ fn render_notes_tab(
                             let cur_id = android_left_ws_id.clone();
                             let win_for_select = android_left_win.clone();
                             let paths_all = android_left_visible.clone();
-                            page.header_left(dynamic(move || {
+                            page.header_left(view().pl(px(10.)).child(dynamic(move || {
                                 if selecting.get() {
                                     let all = !paths_all.is_empty()
                                         && selected_paths.with(|paths| paths == &paths_all);
@@ -1221,7 +1221,7 @@ fn render_notes_tab(
                                         }
                                     })
                                     .into_element()
-                            }))
+                            })))
                         })
                         .when(cfg!(target_os = "android"), |page| {
                             let cur_id = android_right_ws_id.clone();

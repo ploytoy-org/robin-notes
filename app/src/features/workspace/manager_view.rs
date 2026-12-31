@@ -816,7 +816,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                 })
                 .when(cfg!(target_os = "android"), |page| {
                     let win_create_android = win_create_android.clone();
-                    page.header_left(dynamic(move || {
+                    page.header_left(view().pl(px(10.)).child(dynamic(move || {
                         if !selecting.get() {
                             let win = win_create_android.clone();
                             return ui::button()
@@ -856,7 +856,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                 .text_color(|| app_theme().primary),
                             )
                             .into_element()
-                    }))
+                    })))
                     .header_right(dynamic(move || {
                         if selecting.get() {
                             return ui::button()

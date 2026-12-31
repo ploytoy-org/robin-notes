@@ -171,7 +171,7 @@ impl MobileNavTabId {
     pub const fn sf_symbol(self) -> &'static str {
         match self {
             Self::Notes => "doc.text",
-            Self::Workspaces => "books.vertical",
+            Self::Workspaces => "internaldrive",
             Self::Search => "magnifyingglass",
             Self::Recent => "clock",
             Self::Settings => "gearshape",
@@ -401,6 +401,11 @@ pub fn apply_theme_prefs(prefs: &GlobalUiPrefs) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_uses_the_drive_symbol() {
+        assert_eq!(MobileNavTabId::Workspaces.sf_symbol(), "internaldrive");
+    }
 
     #[test]
     fn mobile_nav_prefs_normalizes_empty_duplicates_and_locked_tabs() {

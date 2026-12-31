@@ -559,6 +559,8 @@ fn render_notes_tab(
             |path| path.clone(),
             move |path, _| {
                 let window_id = window_id.clone();
+                // 切换工作区或刷新目录时 UIKit 会复用列表，折叠状态与导航页同寿命。
+                let collapsed = signal(false);
                 let selected_paths = signal(BTreeSet::<String>::new());
                 let selecting = computed(move || {
                     multi_select.get()
@@ -633,16 +635,7 @@ fn render_notes_tab(
                         );
                     }
                     let root = cur_dir.is_empty();
-                    let collapsed = signal(false);
-                    let left = if root {
-                        vec![
-                            HeaderItem::symbol("folder.badge.gearshape")
-                                .label(t(locale, "切换工作区", "Switch workspace"))
-                                .menu(workspaces),
-                        ]
-                    } else {
-                        vec![]
-                    };
+                    let workspace_name = ws_label.clone();
                     let mut items = vec![
                         Menu::new(t(locale, "选择", "Select"))
                             .on_select(move || multi_select.set(true)),
@@ -1053,11 +1046,22 @@ fn render_notes_tab(
                         })
                         .header_left_items(move || {
                             if !selecting.get() {
-                                return if collapsed.get() {
-                                    Vec::new()
+                                if !root {
+                                    return Vec::new();
+                                }
+                                let icon = MobileNavTabId::Workspaces.sf_symbol();
+                                let item = if collapsed.get() || !cfg!(target_os = "ios") {
+                                    HeaderItem::symbol(icon)
                                 } else {
-                                    left.clone()
+                                    HeaderItem::symbol_title(icon, workspace_name.as_str())
                                 };
+                                return vec![item
+                                    .label(format!(
+                                        "{}，{}",
+                                        t(locale, "切换工作区", "Switch workspace"),
+                                        workspace_name
+                                    ))
+                                    .menu(workspaces.clone())];
                             }
                             let all = !visible.is_empty()
                                 && selected_paths.with(|paths| paths == &visible);
@@ -1110,7 +1114,7 @@ fn render_notes_tab(
                                                 // 传统 UITabBar 高 49pt，按钮下方留 16pt，另算设备安全区。
                                                 (ui::SystemButtonStyle::Filled, 49. + 16.)
                                             } else if cfg!(target_os = "ios") {
-                                                (ui::SystemButtonStyle::Glass, 108.)
+                                                (ui::SystemButtonStyle::ProminentGlass, 108.)
                                             } else {
                                                 (ui::SystemButtonStyle::Glass, 18.)
                                             };
@@ -1571,12 +1575,17 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                                     .pinned_tabs
                                     .iter()
                                     .map(|&tab| {
-                                        TabBarItem::new(tab.label(locale)).icon(
+                                        let icon = if cfg!(target_os = "ios")
+                                            && tab == MobileNavTabId::Workspaces
+                                        {
+                                            TabIcon::symbol(tab.sf_symbol())
+                                        } else {
                                             TabIcon::svg_with_fallback(
                                                 tab.svg_markup(),
                                                 tab.sf_symbol(),
-                                            ),
-                                        )
+                                            )
+                                        };
+                                        TabBarItem::new(tab.label(locale)).icon(icon)
                                     })
                                     .collect::<Vec<_>>()
                             })

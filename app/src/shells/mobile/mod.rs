@@ -1139,7 +1139,7 @@ fn render_notes_tab(
                                     let paths = paths_all.clone();
                                     return ui::button()
                                         .variant(ui::ButtonVariant::Ghost)
-                                        .size(ui::Size::Sm)
+                                        .size(ui::Size::Md)
                                         .disabled(paths.is_empty())
                                         .on_press(move |_: &_| {
                                             selected_paths.set(if all {
@@ -1154,6 +1154,8 @@ fn render_notes_tab(
                                             } else {
                                                 t(locale, "全选", "Select All")
                                             })
+                                            .text_size(px(16.))
+                                            .font_weight(FontWeight::MEDIUM)
                                             .text_color(|| app_theme().primary),
                                         )
                                         .into_element();
@@ -1241,7 +1243,7 @@ fn render_notes_tab(
                                             v.child(
                                                 ui::button()
                                                     .variant(ui::ButtonVariant::Ghost)
-                                                    .size(ui::Size::Sm)
+                                                    .size(ui::Size::Md)
                                                     .disabled(paths.is_empty())
                                                     .on_press(move |_: &_| {
                                                         selected_paths.set(if all {
@@ -1256,6 +1258,8 @@ fn render_notes_tab(
                                                         } else {
                                                             t(locale, "全选", "Select All")
                                                         })
+                                                        .text_size(px(16.))
+                                                        .font_weight(FontWeight::MEDIUM)
                                                         .text_color(|| app_theme().primary),
                                                     ),
                                             )
@@ -1263,13 +1267,15 @@ fn render_notes_tab(
                                         .child(
                                             ui::button()
                                                 .variant(ui::ButtonVariant::Ghost)
-                                                .size(ui::Size::Sm)
+                                                .size(ui::Size::Md)
                                                 .on_press(move |_: &_| {
                                                     multi_select.set(false);
                                                     selected_paths.set(BTreeSet::new());
                                                 })
                                                 .child(
                                                     text(t(locale, "完成", "Done"))
+                                                        .text_size(px(16.))
+                                                        .font_weight(FontWeight::MEDIUM)
                                                         .text_color(|| app_theme().primary),
                                                 ),
                                         )

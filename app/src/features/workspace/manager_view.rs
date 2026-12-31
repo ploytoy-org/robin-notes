@@ -842,7 +842,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                         let all = !ids.is_empty() && selected_ids.with(|set| set == &ids);
                         ui::button()
                             .variant(ui::ButtonVariant::Ghost)
-                            .size(ui::Size::Sm)
+                            .size(ui::Size::Md)
                             .disabled(ids.is_empty())
                             .on_press(move |_: &_| {
                                 selected_ids.set(if all { HashSet::new() } else { ids.clone() })
@@ -853,6 +853,8 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                 } else {
                                     t(l, "全选", "Select All")
                                 })
+                                .text_size(px(16.))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_color(|| app_theme().primary),
                             )
                             .into_element()
@@ -861,13 +863,16 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                         if selecting.get() {
                             return ui::button()
                                 .variant(ui::ButtonVariant::Ghost)
-                                .size(ui::Size::Sm)
+                                .size(ui::Size::Md)
                                 .on_press(move |_: &_| {
                                     selecting.set(false);
                                     selected_ids.update(HashSet::clear);
                                 })
                                 .child(
-                                    text(t(l, "完成", "Done")).text_color(|| app_theme().primary),
+                                    text(t(l, "完成", "Done"))
+                                        .text_size(px(16.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(|| app_theme().primary),
                                 )
                                 .into_element();
                         }

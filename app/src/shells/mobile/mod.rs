@@ -1448,6 +1448,21 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
     let model = signal(ListModel::default());
     let matches = signal(std::collections::HashMap::new());
     let opened = signal(None::<String>);
+    let query = signal(app.search_options.with_untracked(|o| o.query.clone()));
+    // 双向同步搜索栏输入与全局搜索选项，避免重入更新。
+    effect(move || {
+        let next = query.get();
+        if app.search_options.with_untracked(|o| o.query != next) {
+            notice.set(String::new());
+            app.search_options.update(|o| o.query = next);
+        }
+    });
+    effect(move || {
+        let external = app.search_options.with(|o| o.query.clone());
+        if query.get_untracked() != external {
+            query.set(external);
+        }
+    });
     let outcome = computed(move || {
         let ws = app.workspace_for_window(&window.get())?;
         let results = app.search_workspace(&ws.id);
@@ -1460,9 +1475,6 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
             bottom_clearance: 100,
             ..Default::default()
         }
-        .section(ListSection::new("query", "").row(
-            ListRow::new("query", t(locale, "搜索笔记内容", "Search notes")).search(&opts.query),
-        ))
         .section(
             ListSection::new("options", "")
                 .row(
@@ -1508,7 +1520,7 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
                 } else {
                     format!("{count} matches in {} files", out.groups.len())
                 };
-                rows.sections[1].footer = summary;
+                rows.sections[0].footer = summary;
                 for group in out.groups {
                     let mut section =
                         ListSection::new(&format!("file:{}", group.path), &group.path);
@@ -1537,7 +1549,7 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
             }
         };
         if let Some(message) = message {
-            rows.sections[1].footer = message;
+            rows.sections[0].footer = message;
         }
         rows.opened = app
             .mobile_active_doc_id
@@ -1552,83 +1564,94 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
             model.update(|m| m.opened = key);
         }
     });
-    ui::native_list_with_options(
-        model,
-        false,
-        ui::NativeListOptions::default()
-            .navigation_page()
-            .tint_header(),
-        move |id, action| {
-            let locale = app.locale();
-            notice.set(String::new());
-            match (id, action) {
-                ("query", ListAction::Input(v)) => app.search_options.update(|o| o.query = v),
-                ("case", ListAction::Switch(v)) => {
-                    app.search_options.update(|o| o.case_sensitive = v)
-                }
-                ("regex", ListAction::Switch(v)) => app.search_options.update(|o| o.use_regex = v),
-                ("toggle", ListAction::Switch(v)) => {
-                    app.search_options.update(|o| o.show_replace = v)
-                }
-                ("value", ListAction::Input(v)) => app.search_options.update(|o| o.replace = v),
-                ("apply", ListAction::Press) => {
-                    let Some((ws, results)) = outcome.get_untracked() else {
-                        return;
-                    };
-                    let options = app.search_options.get_untracked();
-                    let n = results.groups.len();
-                    let title = if locale.is_zh() {
-                        format!("替换 {n} 个文件中的全部匹配？")
-                    } else {
-                        format!("Replace all matches in {n} files?")
-                    };
-                    spawn(async move {
-                        let dialog = ui::native_dialog()
-                            .title(title)
-                            .description(t(
-                                locale,
-                                "将修改工作区中的笔记文件。",
-                                "This changes note files in the workspace.",
-                            ))
-                            .cancel("cancel", t(locale, "取消", "Cancel"))
-                            .destructive("apply", t(locale, "全部替换", "Replace All"));
-                        if let Ok(answer) = ui::show_native_dialog(dialog).await
-                            && answer.action.as_deref() == Some("apply")
-                        {
-                            if app.search_options.get_untracked() != options
-                                || outcome.get_untracked() != Some((ws.clone(), results))
-                            {
-                                notice.set(
-                                    t(
-                                        locale,
-                                        "搜索结果已更改，请重试",
-                                        "Results changed. Try again.",
-                                    )
-                                    .into(),
-                                );
-                                return;
-                            }
-                            notice.set(match app.replace_in_workspace(&ws, None) {
-                                Ok(n) => format!(
-                                    "{} {n} {}",
-                                    t(locale, "已替换", "Replaced"),
-                                    t(locale, "处", "matches")
-                                ),
-                                Err(e) => e,
-                            });
-                        }
-                    });
-                }
-                (_, ListAction::Open) => {
-                    if let Some((ws, path, line)) = matches.with_untracked(|m| m.get(id).cloned()) {
-                        opened.set(Some(id.to_owned()));
-                        app.open_document(&window.get_untracked(), &ws, &path, Some(line));
+    let locale = app.locale();
+    view()
+        .flex_1()
+        .flex_col()
+        .child(
+            view().px_4().pt_3().pb_1().child(
+                ui::search_bar(query, t(locale, "搜索笔记内容", "Search notes"))
+                    .placement(ui::SearchBarPlacement::Inline),
+            ),
+        )
+        .child(ui::native_list_with_options(
+            model,
+            false,
+            ui::NativeListOptions::default().tint_header(),
+            move |id, action| {
+                let locale = app.locale();
+                notice.set(String::new());
+                match (id, action) {
+                    ("case", ListAction::Switch(v)) => {
+                        app.search_options.update(|o| o.case_sensitive = v)
                     }
+                    ("regex", ListAction::Switch(v)) => {
+                        app.search_options.update(|o| o.use_regex = v)
+                    }
+                    ("toggle", ListAction::Switch(v)) => {
+                        app.search_options.update(|o| o.show_replace = v)
+                    }
+                    ("value", ListAction::Input(v)) => app.search_options.update(|o| o.replace = v),
+                    ("apply", ListAction::Press) => {
+                        let Some((ws, results)) = outcome.get_untracked() else {
+                            return;
+                        };
+                        let options = app.search_options.get_untracked();
+                        let n = results.groups.len();
+                        let title = if locale.is_zh() {
+                            format!("替换 {n} 个文件中的全部匹配？")
+                        } else {
+                            format!("Replace all matches in {n} files?")
+                        };
+                        spawn(async move {
+                            let dialog = ui::native_dialog()
+                                .title(title)
+                                .description(t(
+                                    locale,
+                                    "将修改工作区中的笔记文件。",
+                                    "This changes note files in the workspace.",
+                                ))
+                                .cancel("cancel", t(locale, "取消", "Cancel"))
+                                .destructive("apply", t(locale, "全部替换", "Replace All"));
+                            if let Ok(answer) = ui::show_native_dialog(dialog).await
+                                && answer.action.as_deref() == Some("apply")
+                            {
+                                if app.search_options.get_untracked() != options
+                                    || outcome.get_untracked() != Some((ws.clone(), results))
+                                {
+                                    notice.set(
+                                        t(
+                                            locale,
+                                            "搜索结果已更改，请重试",
+                                            "Results changed. Try again.",
+                                        )
+                                        .into(),
+                                    );
+                                    return;
+                                }
+                                notice.set(match app.replace_in_workspace(&ws, None) {
+                                    Ok(n) => format!(
+                                        "{} {n} {}",
+                                        t(locale, "已替换", "Replaced"),
+                                        t(locale, "处", "matches")
+                                    ),
+                                    Err(e) => e,
+                                });
+                            }
+                        });
+                    }
+                    (_, ListAction::Open) => {
+                        if let Some((ws, path, line)) =
+                            matches.with_untracked(|m| m.get(id).cloned())
+                        {
+                            opened.set(Some(id.to_owned()));
+                            app.open_document(&window.get_untracked(), &ws, &path, Some(line));
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
-            }
-        },
-    )
+            },
+        ))
 }
 
 fn render_mobile_recent_tab(app: AppState, window_id: String) -> impl IntoElement {
@@ -1786,10 +1809,13 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                                 .flex_1()
                                 .child(
                                     styled_mobile_nav_page()
+                                        .header_title_align(
+                                            nsh_components::core::HeaderTitleAlign::Center,
+                                        )
                                         .title(move || t(app.locale(), "搜索", "Search"))
-                                        .header_large_title(true)
-                                        .header_transparent(true)
-                                        .header_background_on_scroll(true)
+                                        .header_large_title(false)
+                                        .header_transparent(false)
+                                        .header_background_on_scroll(false)
                                         .child(view().flex_1().bg(mobile_grouped_bg).child(
                                             render_mobile_search_tab(app, win_content.clone()),
                                         )),

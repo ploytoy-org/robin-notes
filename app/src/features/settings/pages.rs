@@ -764,6 +764,19 @@ fn render_mobile_nav_page(app: AppState) -> impl IntoElement {
                 list,
             ))
             .child(
+                view().flex_row().justify_end().child(
+                    ui::button()
+                        .size(ui::Size::Sm)
+                        .variant(ui::ButtonVariant::Secondary)
+                        .on_press(move |_: &ui::PressEvent| {
+                            app.update_ui_prefs(|p| {
+                                p.mobile_nav = crate::state::MobileNavPrefs::default();
+                            });
+                        })
+                        .child(t(locale, "重置默认值", "Reset to Defaults")),
+                ),
+            )
+            .child(
                 text(t(
                     locale,
                     "未固定到底栏的页面入口将自动保留在笔记主页右上角菜单中兜底访问。",
@@ -955,24 +968,63 @@ pub fn mobile_page(app: AppState, window: String, page: SettingsPageId) -> AnyEl
             }
             SettingsPageId::MobileNav => {
                 let nav = &p.mobile_nav;
-                for tab in nav.pinned_tabs.iter().copied().chain(
-                    MobileNavTabId::ALL
-                        .into_iter()
-                        .filter(|v| !nav.is_pinned(*v)),
-                ) {
+                m.reordering = true;
+                m = m.section(
+                    Section::new("behavior", t(l, "底栏行为", "Tab bar behavior"))
+                        .row(
+                            Row::new("min", t(l, "滚动时收起底栏", "Minimize on scroll"))
+                                .switch(nav.minimize_on_scroll)
+                                .reorderable(false),
+                        )
+                        .footer(t(
+                            l,
+                            "向下滚动列表时自动收起底部导航栏（iOS 26+）",
+                            "Automatically minimize the tab bar while scrolling down (iOS 26+).",
+                        )),
+                );
+                let mut pinned_sec = Section::new(
+                    "pinned",
+                    t(
+                        l,
+                        "已固定标签（拖动右侧排序）",
+                        "Pinned tabs (drag to reorder)",
+                    ),
+                );
+                for tab in nav.pinned_tabs.iter().copied() {
                     let mut r = Row::new(format!("{tab:?}"), tab.label(l))
-                        .switch(nav.is_pinned(tab))
-                        .disabled(tab.is_locked());
-                    if nav.is_pinned(tab) && !tab.is_locked() {
-                        r = r.menu(&[t(l, "前移", "Move earlier"), t(l, "后移", "Move later")]);
+                        .switch(true)
+                        .reorderable(true);
+                    if tab.is_locked() {
+                        r = r.subtitle(t(l, "核心入口（常驻）", "Core tab (pinned)"));
                     }
-                    g = g.row(r);
+                    pinned_sec = pinned_sec.row(r);
                 }
-                g = g.footer(t(
+                pinned_sec = pinned_sec.footer(t(
                     l,
-                    "长按已固定的可选标签调整顺序",
-                    "Hold a pinned optional tab to reorder it.",
+                    "按住右侧排序把手或长按行拖拽调整底栏顺序；关闭开关可移出底栏",
+                    "Drag the handle or hold a row to reorder pinned tabs; toggle off to unpin.",
                 ));
+                m = m.section(pinned_sec);
+
+                let unpinned: Vec<MobileNavTabId> = MobileNavTabId::ALL
+                    .into_iter()
+                    .filter(|v| !nav.is_pinned(*v))
+                    .collect();
+                if !unpinned.is_empty() {
+                    let mut opt_sec = Section::new("optional", t(l, "可选入口", "Optional tabs"));
+                    for tab in unpinned {
+                        opt_sec = opt_sec.row(
+                            Row::new(format!("{tab:?}"), tab.label(l))
+                                .switch(false)
+                                .reorderable(false),
+                        );
+                    }
+                    m = m.section(opt_sec);
+                }
+
+                g = Section::new("reset", "").row(
+                    Row::new("reset-mobile-nav", t(l, "重置默认值", "Reset to Defaults")).button(),
+                );
             }
             SettingsPageId::Workspace => {
                 let d = draft.get();
@@ -1043,6 +1095,14 @@ pub fn mobile_page(app: AppState, window: String, page: SettingsPageId) -> AnyEl
                 ("focus", Switch(v)) => app.update_behavior(|b| b.auto_save_focus_change = v),
                 ("first", Switch(v)) => app.update_ui_prefs(|p| p.folders_first = v),
                 ("min", Switch(v)) => app.update_ui_prefs(|p| p.mobile_nav.minimize_on_scroll = v),
+                ("reset-mobile-nav", Press) => app.update_ui_prefs(|p| {
+                    p.mobile_nav = crate::state::MobileNavPrefs::default();
+                }),
+                (_, Reorder { section, from, to }) if section == "pinned" => {
+                    app.update_ui_prefs(|p| {
+                        p.mobile_nav.reorder_pinned(from, to);
+                    });
+                }
                 ("tree", Choose(v)) => app.set_mobile_explorer_mode(if v == t(l, "树形", "Tree") {
                     MobileExplorerMode::Tree
                 } else {

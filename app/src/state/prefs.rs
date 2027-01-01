@@ -149,9 +149,9 @@ impl MobileNavTabId {
         Self::Settings,
     ];
 
-    /// 默认固定的 4 项入口。
+    /// 默认固定的 4 项入口（将「搜索」置于最右侧，与 iOS 26+ 底栏收起态右下角 `UISearchTab` 独立圆钮位置保持一致）。
     pub const DEFAULT_PINNED: [Self; 4] =
-        [Self::Notes, Self::Workspaces, Self::Search, Self::Settings];
+        [Self::Notes, Self::Workspaces, Self::Settings, Self::Search];
 
     /// 不可取消固定的核心入口（`Notes` 为主工作入口，`Settings` 保底确保永远能回到定制页）。
     pub const fn is_locked(self) -> bool {
@@ -204,7 +204,7 @@ impl MobileNavTabId {
 #[serde(rename_all = "camelCase")]
 pub struct MobileNavPrefs {
     pub pinned_tabs: Vec<MobileNavTabId>,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     pub minimize_on_scroll: bool,
 }
 
@@ -212,7 +212,7 @@ impl Default for MobileNavPrefs {
     fn default() -> Self {
         Self {
             pinned_tabs: MobileNavTabId::DEFAULT_PINNED.to_vec(),
-            minimize_on_scroll: false,
+            minimize_on_scroll: true,
         }
     }
 }
@@ -262,8 +262,11 @@ impl MobileNavPrefs {
         }
         if let Some(pos) = self.pinned_tabs.iter().position(|&t| t == tab) {
             self.pinned_tabs.remove(pos);
+        } else if tab == MobileNavTabId::Search {
+            // 「搜索」默认放在最右侧，与 iOS 26+ 收起态右下角搜索圆钮保持一致。
+            self.pinned_tabs.push(tab);
         } else {
-            // 新固定项默认插入在 `Settings` 之前，保持「设置」位于最右侧的直觉位置。
+            // 其他可选固定项默认插入在 `Settings` 之前。
             if let Some(settings_pos) = self
                 .pinned_tabs
                 .iter()
@@ -288,6 +291,16 @@ impl MobileNavPrefs {
             return false;
         }
         self.pinned_tabs.swap(pos, target as usize);
+        true
+    }
+
+    /// 将固定列表下标 `from` 处的标签拖拽移动到下标 `to`。
+    pub fn reorder_pinned(&mut self, from: usize, to: usize) -> bool {
+        if from >= self.pinned_tabs.len() || to >= self.pinned_tabs.len() || from == to {
+            return false;
+        }
+        let item = self.pinned_tabs.remove(from);
+        self.pinned_tabs.insert(to, item);
         true
     }
 }
@@ -443,6 +456,32 @@ mod tests {
         assert!(!dup.is_pinned(MobileNavTabId::Workspaces));
         assert!(dup.toggle_pinned(MobileNavTabId::Workspaces));
         assert!(dup.is_pinned(MobileNavTabId::Workspaces));
+    }
+
+    #[test]
+    fn mobile_nav_prefs_defaults_and_reorders_pinned_tabs() {
+        let mut defaults = MobileNavPrefs::default();
+        assert!(defaults.minimize_on_scroll);
+        assert_eq!(defaults.pinned_tabs.last(), Some(&MobileNavTabId::Search));
+        assert!(defaults.reorder_pinned(3, 1));
+        assert_eq!(
+            defaults.pinned_tabs,
+            vec![
+                MobileNavTabId::Notes,
+                MobileNavTabId::Search,
+                MobileNavTabId::Workspaces,
+                MobileNavTabId::Settings,
+            ]
+        );
+
+        let legacy: MobileNavPrefs =
+            serde_json::from_str(r#"{"pinnedTabs":["notes","settings"]}"#).unwrap();
+        assert!(legacy.minimize_on_scroll);
+
+        let disabled: MobileNavPrefs =
+            serde_json::from_str(r#"{"pinnedTabs":["notes","settings"],"minimizeOnScroll":false}"#)
+                .unwrap();
+        assert!(!disabled.minimize_on_scroll);
     }
 
     #[test]

@@ -1565,19 +1565,17 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
         }
     });
     let locale = app.locale();
+    let collapsible = ui::collapsible_search_scroll();
     view()
+        .relative()
         .flex_1()
-        .flex_col()
-        .child(
-            view().px_4().pt_3().pb_1().child(
-                ui::search_bar(query, t(locale, "搜索笔记内容", "Search notes"))
-                    .placement(ui::SearchBarPlacement::Inline),
-            ),
-        )
         .child(ui::native_list_with_options(
             model,
             false,
-            ui::NativeListOptions::default().tint_header(),
+            ui::NativeListOptions::default()
+                .navigation_page()
+                .tint_header()
+                .collapsible_search(collapsible.clone()),
             move |id, action| {
                 let locale = app.locale();
                 notice.set(String::new());
@@ -1652,6 +1650,10 @@ fn render_mobile_search_tab(app: AppState, window_id: String) -> impl IntoElemen
                 }
             },
         ))
+        .child(
+            ui::search_bar(query, t(locale, "搜索笔记内容", "Search notes"))
+                .collapsible_scroll(collapsible),
+        )
 }
 
 fn render_mobile_recent_tab(app: AppState, window_id: String) -> impl IntoElement {
@@ -1814,8 +1816,8 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                                         )
                                         .title(move || t(app.locale(), "搜索", "Search"))
                                         .header_large_title(false)
-                                        .header_transparent(false)
-                                        .header_background_on_scroll(false)
+                                        .header_transparent(true)
+                                        .header_background_on_scroll(true)
                                         .child(view().flex_1().bg(mobile_grouped_bg).child(
                                             render_mobile_search_tab(app, win_content.clone()),
                                         )),
@@ -1852,16 +1854,10 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
             view()
                 .when(cfg!(target_os = "ios"), |v| {
                     v.absolute()
-                        .bottom(px(0.))
-                        .left(px(0.))
-                        .right(px(0.))
-                        .pointer_events(move || {
-                            if multi_select.get() || app.mobile_active_doc_id.get().is_some() {
-                                PointerEvents::None
-                            } else {
-                                PointerEvents::BoxNone
-                            }
-                        })
+                        .inset_0()
+                        .flex_col()
+                        .justify_end()
+                        .pointer_events(PointerEvents::BoxNone)
                 })
                 .child(
                     ui::tab_bar()
@@ -1902,6 +1898,20 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                         })
                         .minimize_on_scroll(move || {
                             app.ui_prefs.with(|p| p.mobile_nav.minimize_on_scroll)
+                        })
+                        .search_tab_index(move || {
+                            app.ui_prefs.with(|p| {
+                                p.mobile_nav
+                                    .minimize_on_scroll
+                                    .then(|| {
+                                        p.mobile_nav
+                                            .pinned_tabs
+                                            .iter()
+                                            .position(|&t| t == MobileNavTabId::Search)
+                                            .map(|i| i as u32)
+                                    })
+                                    .flatten()
+                            })
                         })
                         .on_change(move |idx: &u32| {
                             let target = app.ui_prefs.with(|p| {

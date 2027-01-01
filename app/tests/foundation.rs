@@ -107,7 +107,8 @@ fn mobile_search_round_trip_and_native_settings() {
     }
     app.press("text:设置").unwrap();
     app.press("text:底栏导航定制").unwrap();
-    app.wait_for("text:长按已固定的可选标签调整顺序").unwrap();
+    app.wait_for("text:重置默认值").unwrap();
+    app.wait_for("text:已固定标签（拖动右侧排序）").unwrap();
 }
 
 #[test]

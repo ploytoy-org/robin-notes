@@ -29,9 +29,13 @@ pub(crate) fn mobile_grouped_bg() -> Hsla {
     nsh_components::core::element::color(AdaptiveColor::new(rgb(0xf2f2f7), rgb(0x000000)))
 }
 
-/// 统一移动端 `NavPage` 导航栏配色：所有平台主色着 tint，Android 显式指定底色与文字色以隔离系统动态壁纸色。
+/// 统一移动端 `NavPage` 导航栏配色与分组底色：
+/// - 默认给 `NavPage` 自身设置 `mobile_grouped_bg`，确保 iOS `ScreenController.view` 原生底层在首帧挂载、
+///   底栏重挂与大标题撑开间隙不会透出纯白 `systemBackgroundColor`（编辑页单独覆盖为 `app_theme().background`）；
+/// - 所有平台主色着 tint，Android 显式指定底色与文字色以隔离系统动态壁纸色。
 pub(crate) fn styled_mobile_nav_page() -> nsh_components::core::element::NavPage {
     nav_page()
+        .bg(mobile_grouped_bg)
         .header_style_with(|s| {
             let s = s.tint_color(|| app_theme().primary);
             if cfg!(target_os = "android") {
@@ -284,6 +288,7 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
         editor_surface(app, id, false).into_element()
     };
     styled_mobile_nav_page()
+        .bg(|| app_theme().background)
         .title(move || {
             SharedString::from(app.documents.with(|docs| {
                 docs.get(&title_id)

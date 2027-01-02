@@ -152,6 +152,60 @@ fn mobile_search_has_native_options_and_conditional_replace() {
 }
 
 #[test]
+fn mobile_grouped_nav_pages_set_opaque_grouped_screen_background() {
+    #[component]
+    fn MobileTabsBgHarness() -> impl IntoElement {
+        let caps = PlatformCapabilities::from_env(Os::Web, Idiom::Phone);
+        let app = AppState::initialize(caps, "zh-CN".into(), false, false);
+        app.set_layout_mode(LayoutMode::Mobile);
+        app.update_ui_prefs(|p| {
+            p.mobile_nav.pinned_tabs = vec![
+                MobileNavTabId::Notes,
+                MobileNavTabId::Workspaces,
+                MobileNavTabId::Settings,
+                MobileNavTabId::Search,
+            ];
+        });
+        render_app_root(app)
+    }
+
+    let mut app = start_with::<MobileTabsBgHarness>(Os::Web, Idiom::Phone, 390., 844.);
+    for tab in [
+        None,
+        Some("工作区"),
+        Some("设置"),
+        Some("搜索"),
+        Some("笔记"),
+    ] {
+        if let Some(label) = tab {
+            app.press(&format!("text:{label}")).unwrap();
+        }
+        let screen_nodes: Vec<_> = app
+            .screen()
+            .layout_nodes()
+            .into_iter()
+            .filter(|n| n.kind == nsh_components::core::ViewKind::Screen && !n.hidden)
+            .collect();
+        assert!(
+            !screen_nodes.is_empty(),
+            "切到 {tab:?} 时必须存在可见的 NavPage"
+        );
+        for node in screen_nodes {
+            let style = app
+                .screen()
+                .view_style(&format!("view:{}", node.id))
+                .unwrap()
+                .expect("NavPage 视图必须可读出样式");
+            assert_eq!(
+                style.background_color,
+                Some(0xf2f2_f7ff),
+                "切到 {tab:?} 时 NavPage 自身必须带不透明分组底色，避免 iOS ScreenController 底层透出纯白"
+            );
+        }
+    }
+}
+
+#[test]
 fn mobile_source_auto_save_waits_for_idle_and_respects_preferences() {
     use std::time::Duration;
     #[component]

@@ -2,7 +2,7 @@
 
 use crate::{
     i18n::t,
-    state::{AppState, format_timestamp_date},
+    state::{AppState, format_timestamp_full_datetime},
 };
 use nsh_components::{core::prelude::*, theme::theme as app_theme, ui};
 
@@ -44,7 +44,8 @@ pub fn media_viewer(app: AppState, doc_id: String) -> impl IntoElement {
             .as_ref()
             .map(|e| format_bytes(e.size_bytes))
             .unwrap_or_else(|| "—".to_string());
-        let modified_text = format_timestamp_date(entry.and_then(|e| e.modified_at), locale);
+        let modified_text =
+            format_timestamp_full_datetime(entry.and_then(|e| e.modified_at), locale);
 
         let ws_id = session.workspace_id.clone();
         let rel_path = session.rel_path.clone();

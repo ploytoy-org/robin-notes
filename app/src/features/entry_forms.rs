@@ -3,7 +3,7 @@
 use crate::{
     features::media_viewer::format_bytes,
     i18n::t,
-    state::{AppState, EntryKind, entry_file_name, format_timestamp_date},
+    state::{AppState, EntryKind, entry_file_name, format_timestamp_full_datetime},
 };
 use nsh_components::{core::prelude::*, theme::theme as app_theme, ui};
 
@@ -410,8 +410,12 @@ pub fn entry_details_view(
                         },
                     ))
                     .child(detail_row(
+                        t(locale, "创建时间", "Created"),
+                        format_timestamp_full_datetime(entry.created_at, locale),
+                    ))
+                    .child(detail_row(
                         t(locale, "最近修改", "Modified"),
-                        format_timestamp_date(entry.modified_at, locale),
+                        format_timestamp_full_datetime(entry.modified_at, locale),
                     )),
             )
             .child(

@@ -5,7 +5,7 @@ use crate::{
     platform,
     state::{
         AppState, ModalRequest, WorkspaceGroupMode, WorkspaceSectionGroup, WorkspaceSortMode,
-        format_timestamp_date, group_workspaces,
+        group_workspaces,
     },
 };
 use nsh_components::{
@@ -26,11 +26,13 @@ fn current_ms() -> u64 {
 /// 将已排序分组映射为移动工作区原生列表模型。
 fn mobile_workspace_list_model(
     sections: &[WorkspaceSectionGroup],
+    sort: WorkspaceSortMode,
     current_workspace_id: Option<&str>,
     selected_ids: &HashSet<String>,
     editing: bool,
     locale: crate::i18n::Locale,
 ) -> ListModel {
+    let now = chrono::Local::now();
     let mut model = ListModel {
         cards: true,
         bottom_clearance: 100,
@@ -43,9 +45,10 @@ fn mobile_workspace_list_model(
         for workspace in &section.items {
             let is_current = current_workspace_id == Some(workspace.id.as_str());
             let status = is_current.then(|| t(locale, "当前工作区", "Current Workspace"));
+            let time_label = sort.workspace_subtitle_at(workspace, now, locale);
             let subtitle = status.map_or_else(
-                || workspace.native_path.clone(),
-                |status| format!("{status} · {}", workspace.native_path),
+                || time_label.clone(),
+                |status| format!("{status} · {time_label}"),
             );
             list_section = list_section.row(
                 ListRow::new(workspace.id.clone(), workspace.display_name.clone())
@@ -283,6 +286,7 @@ pub fn workspace_manager_view(
                         .map(|workspace| workspace.id);
                     let model = mobile_workspace_list_model(
                         &sections,
+                        sort,
                         current_id.as_deref(),
                         &selected_ids.get_untracked(),
                         selecting.get_untracked(),
@@ -539,7 +543,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                             .child(
                                                 text(format!(
                                                     "{} · {}",
-                                                    format_timestamp_date(ws.modified_at, locale),
+                                                    sort.workspace_subtitle(&ws, locale),
                                                     ws_path
                                                 ))
                                                 .text_size(px(12.))
@@ -1104,6 +1108,7 @@ mod tests {
         let selected = HashSet::from(["ws-current".to_string()]);
         let model = mobile_workspace_list_model(
             &sections,
+            WorkspaceSortMode::ModifiedDesc,
             Some("ws-current"),
             &selected,
             true,
@@ -1117,6 +1122,7 @@ mod tests {
         let row = &model.sections[0].rows[0];
         assert_eq!(row.title, "研究笔记");
         assert!(row.subtitle.contains("当前工作区"));
+        assert!(row.subtitle.contains("修改时间未知"));
         assert!(
             row.menu
                 .as_ref()

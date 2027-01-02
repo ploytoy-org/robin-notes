@@ -48,9 +48,11 @@ pub(crate) fn styled_mobile_nav_page() -> nsh_components::core::element::NavPage
 fn mobile_note_list_model(
     rows: &[(crate::state::ExplorerEntry, usize, bool)],
     explorer_mode: MobileExplorerMode,
+    sort_mode: ExplorerSortMode,
     multi_select: bool,
     selected: &BTreeSet<String>,
     locale: crate::i18n::Locale,
+    now: chrono::DateTime<chrono::Local>,
 ) -> ListModel {
     let mut section = ListSection::new("notes", "");
     for (entry, depth, expanded) in rows {
@@ -65,7 +67,12 @@ fn mobile_note_list_model(
         let subtitle = if explorer_mode == MobileExplorerMode::Tree && *depth > 0 {
             format!("{} {}", t(locale, "层级", "Level"), depth + 1)
         } else {
-            crate::state::format_timestamp_date(entry.modified_at, locale)
+            crate::state::format_timestamp_relative_at(
+                sort_mode.entry_timestamp(entry),
+                now,
+                locale,
+            )
+            .unwrap_or_else(|| t(locale, "时间未知", "Unknown time").to_string())
         };
         let mut row = ListRow::new(entry.path.clone(), title)
             .symbol(icon)
@@ -646,19 +653,11 @@ fn render_notes_tab(
                     items.push(Menu::separator());
                     items.push(Menu::submenu(
                         t(locale, "排序方式", "Sort By"),
-                        ExplorerSortMode::ALL
-                            .into_iter()
-                            .zip([
-                                t(locale, "名称升序", "Name ↑"),
-                                t(locale, "名称降序", "Name ↓"),
-                                t(locale, "最近修改", "Newest first"),
-                                t(locale, "最早修改", "Oldest first"),
-                            ])
-                            .map(|(mode, label)| {
-                                Menu::new(label)
-                                    .checked(mode == sort_mode)
-                                    .on_select(move || app.explorer_sort.set(mode))
-                            }),
+                        ExplorerSortMode::ALL.into_iter().map(|mode| {
+                            Menu::new(mode.label(locale))
+                                .checked(mode == sort_mode)
+                                .on_select(move || app.explorer_sort.set(mode))
+                        }),
                     ));
                     items.push(Menu::separator());
                     if explorer_mode == MobileExplorerMode::Layered {
@@ -667,7 +666,7 @@ fn render_notes_tab(
                             Menu::submenu(
                                 t(locale, "分组方式", "Group By"),
                                 [
-                                    Menu::new(t(locale, "修改日期", "Date Modified"))
+                                    Menu::new(t(locale, "按日期分组", "Group by Date"))
                                         .checked(by_date)
                                         .on_select(move || grouped.set(true)),
                                     Menu::new(t(locale, "不分组", "None"))
@@ -787,12 +786,15 @@ fn render_notes_tab(
                             },
                         ));
                         {
+                            let now = chrono::Local::now();
                             let mut model = mobile_note_list_model(
                                 &rows,
                                 explorer_mode,
+                                sort_mode,
                                 is_multi,
                                 &selected_paths.get_untracked(),
                                 locale,
+                                now,
                             );
                             if rows.is_empty() {
                                 model.sections[0].rows.push(ListRow::new(
@@ -800,12 +802,7 @@ fn render_notes_tab(
                                     t(locale, "此目录为空，点击右下角按钮新建笔记。", "This folder is empty. Use the bottom-right button to create a note."),
                                 ).static_row());
                             } else if by_date {
-                                group_notes(
-                                    &mut model,
-                                    &rows,
-                                    locale,
-                                    chrono::Local::now().date_naive(),
-                                );
+                                group_notes(&mut model, &rows, sort_mode, locale, now);
                             }
                             let model = signal(model);
                             let dir = cur_dir.clone();
@@ -1272,19 +1269,15 @@ fn render_notes_tab(
                                 actions.push(
                                     DropdownItem::submenu(
                                         t(locale, "排序方式", "Sort By"),
-                                        ExplorerSortMode::ALL
-                                            .into_iter()
-                                            .enumerate()
-                                            .zip([
-                                                t(locale, "名称升序", "Name ↑"),
-                                                t(locale, "名称降序", "Name ↓"),
-                                                t(locale, "最近修改", "Newest first"),
-                                                t(locale, "最早修改", "Oldest first"),
-                                            ])
-                                            .map(|((idx, mode), label)| {
-                                                DropdownItem::new(format!("sort:{idx}"), label)
-                                                    .checked(mode == sort_mode)
-                                            }),
+                                        ExplorerSortMode::ALL.into_iter().enumerate().map(
+                                            |(idx, mode)| {
+                                                DropdownItem::new(
+                                                    format!("sort:{idx}"),
+                                                    mode.label(locale),
+                                                )
+                                                .checked(mode == sort_mode)
+                                            },
+                                        ),
                                     )
                                     .single_selection(true),
                                 );
@@ -1295,7 +1288,7 @@ fn render_notes_tab(
                                             [
                                                 DropdownItem::new(
                                                     "group:date",
-                                                    t(locale, "修改日期", "Date Modified"),
+                                                    t(locale, "按日期分组", "Group by Date"),
                                                 )
                                                 .checked(by_date),
                                                 DropdownItem::new(
@@ -1931,50 +1924,38 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
         )
 }
 
-/// 按设备所在时区的日历日期归档，跨夏令时也使用自然日。
+/// 按设备所在时区的日历日期归档，复用统一 iOS 备忘录日期分组规则并尊重排序方向。
 fn group_notes(
     model: &mut ListModel,
     entries: &[(crate::state::ExplorerEntry, usize, bool)],
-    l: crate::i18n::Locale,
-    today: chrono::NaiveDate,
+    sort_mode: ExplorerSortMode,
+    locale: crate::i18n::Locale,
+    now: chrono::DateTime<chrono::Local>,
 ) {
-    use chrono::{Datelike, Local, TimeZone};
-    let mut groups = std::collections::BTreeMap::new();
-    for (row, (entry, _, _)) in model.sections.remove(0).rows.into_iter().zip(entries) {
-        let date = entry
-            .modified_at
-            .map(crate::state::workspace_state::normalize_timestamp_ms)
-            .and_then(|v| i64::try_from(v).ok())
-            .and_then(|v| Local.timestamp_millis_opt(v).single())
-            .map(|d| d.date_naive());
-        let (key, title) = match date {
-            None => (i64::MAX, t(l, "更早", "Earlier").to_owned()),
-            Some(d) => match (today - d).num_days() {
-                ..=0 => (0, t(l, "今天", "Today").into()),
-                1 => (1, t(l, "昨天", "Yesterday").into()),
-                2..=6 => (2, t(l, "过去 7 天", "Previous 7 Days").into()),
-                7..=29 => (3, t(l, "过去 30 天", "Previous 30 Days").into()),
-                _ if d.year() == today.year() => (
-                    20 - i64::from(d.month()),
-                    if l.is_zh() {
-                        format!("{}月", d.month())
-                    } else {
-                        d.format("%B").to_string()
-                    },
-                ),
-                _ => (
-                    100 + i64::from(today.year() - d.year()),
-                    d.year().to_string(),
-                ),
-            },
-        };
-        groups
-            .entry(key)
-            .or_insert_with(|| ListSection::new(&format!("date-{key}"), &title))
-            .rows
-            .push(row);
-    }
-    model.sections = groups.into_values().collect();
+    let zipped: Vec<(ListRow, Option<u64>)> = model
+        .sections
+        .remove(0)
+        .rows
+        .into_iter()
+        .zip(entries)
+        .map(|(row, (entry, _, _))| (row, sort_mode.entry_timestamp(entry)))
+        .collect();
+    let grouped = crate::state::group_items_by_date_at(
+        zipped,
+        |(_, ts)| *ts,
+        sort_mode.date_group_direction(),
+        now,
+        locale,
+    );
+    model.sections = grouped
+        .into_iter()
+        .map(|section| {
+            let mut list_section =
+                ListSection::new(&format!("date-{}", section.id), &section.title);
+            list_section.rows = section.items.into_iter().map(|(row, _)| row).collect();
+            list_section
+        })
+        .collect();
 }
 
 #[cfg(test)]
@@ -1988,6 +1969,7 @@ mod mobile_note_list_tests {
             parent: String::new(),
             kind,
             size_bytes: 0,
+            created_at: None,
             modified_at: None,
             content: None,
         }
@@ -2047,9 +2029,11 @@ mod mobile_note_list_tests {
         let model = mobile_note_list_model(
             &rows,
             MobileExplorerMode::Layered,
+            ExplorerSortMode::ModifiedDesc,
             false,
             &BTreeSet::new(),
             crate::i18n::Locale::En,
+            chrono::Local::now(),
         );
         let mapped: Vec<_> = model.sections[0]
             .rows
@@ -2084,9 +2068,11 @@ mod mobile_note_list_tests {
         let model = mobile_note_list_model(
             &rows,
             MobileExplorerMode::Tree,
+            ExplorerSortMode::ModifiedDesc,
             true,
             &selected,
             crate::i18n::Locale::En,
+            chrono::Local::now(),
         );
         let row = &model.sections[0].rows[0];
         assert_eq!(row.id, "folder/a.md");
@@ -2095,5 +2081,109 @@ mod mobile_note_list_tests {
         assert!(row.checked);
         assert!(model.editing);
         assert!(model.bottom_clearance >= 88);
+    }
+
+    #[test]
+    fn mobile_note_rows_show_ios_notes_relative_time_for_today_and_recent_dates() {
+        use chrono::{Local, TimeZone};
+        let now = Local
+            .with_ymd_and_hms(2027, 1, 2, 19, 38, 0)
+            .single()
+            .unwrap();
+        let ts_ms = |y, m, d, hh, mm| -> Option<u64> {
+            Some(
+                Local
+                    .with_ymd_and_hms(y, m, d, hh, mm, 0)
+                    .single()
+                    .unwrap()
+                    .timestamp_millis() as u64,
+            )
+        };
+
+        let mut today_entry = entry("today.md", "today.md", EntryKind::Markdown);
+        today_entry.modified_at = ts_ms(2027, 1, 2, 9, 5);
+
+        let mut yesterday_entry = entry("yesterday.md", "yesterday.md", EntryKind::Markdown);
+        yesterday_entry.modified_at = ts_ms(2027, 1, 1, 22, 10);
+
+        // 2026-12-29 是星期二，距 2027-01-02 为 4 天
+        let mut weekday_entry = entry("weekday.md", "weekday.md", EntryKind::Markdown);
+        weekday_entry.modified_at = ts_ms(2026, 12, 29, 10, 0);
+
+        let mut older_entry = entry("older.md", "older.md", EntryKind::Markdown);
+        older_entry.modified_at = ts_ms(2026, 12, 13, 10, 0);
+
+        let unknown_entry = entry("unknown.md", "unknown.md", EntryKind::Markdown);
+
+        let rows = vec![
+            (today_entry, 0, false),
+            (yesterday_entry, 0, false),
+            (weekday_entry, 0, false),
+            (older_entry, 0, false),
+            (unknown_entry, 0, false),
+        ];
+
+        let mut desc_model = mobile_note_list_model(
+            &rows,
+            MobileExplorerMode::Layered,
+            ExplorerSortMode::ModifiedDesc,
+            false,
+            &BTreeSet::new(),
+            crate::i18n::Locale::Zh,
+            now,
+        );
+        let subtitles: Vec<&str> = desc_model.sections[0]
+            .rows
+            .iter()
+            .map(|r| r.subtitle.as_str())
+            .collect();
+        assert_eq!(
+            subtitles,
+            vec!["09:05", "昨天", "星期二", "2026/12/13", "时间未知"]
+        );
+
+        group_notes(
+            &mut desc_model,
+            &rows,
+            ExplorerSortMode::ModifiedDesc,
+            crate::i18n::Locale::Zh,
+            now,
+        );
+        let desc_titles: Vec<&str> = desc_model
+            .sections
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect();
+        assert_eq!(
+            desc_titles,
+            vec!["今天", "昨天", "过去 7 天", "过去 30 天", "日期未知"]
+        );
+
+        // 升序排序时，日期分组应最旧在前且日期未知仍在末尾
+        let mut asc_model = mobile_note_list_model(
+            &rows,
+            MobileExplorerMode::Layered,
+            ExplorerSortMode::ModifiedAsc,
+            false,
+            &BTreeSet::new(),
+            crate::i18n::Locale::Zh,
+            now,
+        );
+        group_notes(
+            &mut asc_model,
+            &rows,
+            ExplorerSortMode::ModifiedAsc,
+            crate::i18n::Locale::Zh,
+            now,
+        );
+        let asc_titles: Vec<&str> = asc_model
+            .sections
+            .iter()
+            .map(|s| s.title.as_str())
+            .collect();
+        assert_eq!(
+            asc_titles,
+            vec!["过去 30 天", "过去 7 天", "昨天", "今天", "日期未知"]
+        );
     }
 }

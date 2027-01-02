@@ -297,8 +297,18 @@ fn mobile_form(app: AppState, win: String, req: ModalRequest) -> AnyElement {
                     .row(Row::new("id", "ID").subtitle(workspace_id).static_row())
                     .row(Row::info(
                         "modified",
-                        t(l, "修改日期", "Modified"),
-                        crate::state::format_timestamp_date(w.modified_at, l),
+                        t(l, "修改时间", "Modified"),
+                        crate::state::format_timestamp_full_datetime(w.modified_at, l),
+                    ))
+                    .row(Row::info(
+                        "created",
+                        t(l, "创建时间", "Created"),
+                        crate::state::format_timestamp_full_datetime(w.created_at, l),
+                    ))
+                    .row(Row::info(
+                        "opened",
+                        t(l, "上次打开时间", "Last Opened"),
+                        crate::state::format_timestamp_full_datetime(w.last_opened_at, l),
                     ));
             }
         }
@@ -320,9 +330,14 @@ fn mobile_form(app: AppState, win: String, req: ModalRequest) -> AnyElement {
                             .static_row(),
                     )
                     .row(Row::info(
+                        "created",
+                        t(l, "创建时间", "Created"),
+                        crate::state::format_timestamp_full_datetime(e.created_at, l),
+                    ))
+                    .row(Row::info(
                         "modified",
-                        t(l, "修改日期", "Modified"),
-                        crate::state::format_timestamp_date(e.modified_at, l),
+                        t(l, "修改时间", "Modified"),
+                        crate::state::format_timestamp_full_datetime(e.modified_at, l),
                     ));
                 if !e.kind.is_dir() {
                     g = g.row(Row::info(

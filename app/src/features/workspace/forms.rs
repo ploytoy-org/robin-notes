@@ -2,7 +2,7 @@
 
 use crate::{
     i18n::t,
-    state::{AppState, StorageKind, format_timestamp_date},
+    state::{AppState, StorageKind, format_timestamp_full_datetime},
 };
 use nsh_components::{core::prelude::*, theme::theme as app_theme, ui};
 
@@ -485,11 +485,15 @@ pub fn workspace_details_view(
                     .child(detail_row(t(locale, "本地路径", "Path"), ws.native_path))
                     .child(detail_row(
                         t(locale, "最近修改", "Modified"),
-                        format_timestamp_date(ws.modified_at, locale),
+                        format_timestamp_full_datetime(ws.modified_at, locale),
                     ))
                     .child(detail_row(
                         t(locale, "创建时间", "Created"),
-                        format_timestamp_date(ws.created_at, locale),
+                        format_timestamp_full_datetime(ws.created_at, locale),
+                    ))
+                    .child(detail_row(
+                        t(locale, "上次打开时间", "Last Opened"),
+                        format_timestamp_full_datetime(ws.last_opened_at, locale),
                     ))
                     .child(detail_row(
                         t(locale, "窗口归属状态", "Window Status"),

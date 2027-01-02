@@ -1,9 +1,15 @@
 //! 工作区状态、排序与分组算法、桌面单窗口归属表以及 `robin-notes-core` 磁盘桥接。
 
 use crate::i18n::{Locale, t};
-use chrono::{Datelike, Local, TimeZone};
+use crate::state::date_utils::{
+    DateGroupDirection, compare_optional_timestamps, format_timestamp_relative_at,
+    group_items_by_date_at, timestamp_to_local_datetime,
+};
+use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
+
+pub use crate::state::date_utils::{format_timestamp_date, normalize_timestamp_ms};
 
 /// 8 种工作区排序方式（完整对标旧版预览图）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -43,6 +49,56 @@ impl WorkspaceSortMode {
             Self::TitleAsc => t(locale, "标题：A–Z", "Title: A–Z"),
             Self::TitleDesc => t(locale, "标题：Z–A", "Title: Z–A"),
         }
+    }
+
+    /// 返回当前排序方式对应的时间戳字段。
+    pub fn workspace_timestamp(self, ws: &WorkspaceSummary) -> Option<u64> {
+        match self {
+            Self::ModifiedDesc | Self::ModifiedAsc => ws.modified_at,
+            Self::OpenedDesc | Self::OpenedAsc => ws.last_opened_at,
+            Self::CreatedDesc | Self::CreatedAsc => ws.created_at,
+            Self::TitleAsc | Self::TitleDesc => {
+                ws.modified_at.or(ws.last_opened_at).or(ws.created_at)
+            }
+        }
+    }
+
+    /// 返回按日期分组时的组间排序方向（标题排序时默认新日期在前）。
+    pub fn date_group_direction(self) -> DateGroupDirection {
+        match self {
+            Self::ModifiedAsc | Self::OpenedAsc | Self::CreatedAsc => DateGroupDirection::Ascending,
+            Self::ModifiedDesc
+            | Self::OpenedDesc
+            | Self::CreatedDesc
+            | Self::TitleAsc
+            | Self::TitleDesc => DateGroupDirection::Descending,
+        }
+    }
+
+    /// 格式化工作区列表副标题的相对时间文案（未知时间按当前排序字段语义提示）。
+    pub fn workspace_subtitle_at(
+        self,
+        ws: &WorkspaceSummary,
+        now: DateTime<Local>,
+        locale: Locale,
+    ) -> String {
+        let fallback = match self {
+            Self::ModifiedDesc | Self::ModifiedAsc => {
+                t(locale, "修改时间未知", "Unknown modified time")
+            }
+            Self::CreatedDesc | Self::CreatedAsc => {
+                t(locale, "创建时间未知", "Unknown created time")
+            }
+            Self::OpenedDesc | Self::OpenedAsc => t(locale, "打开时间未知", "Unknown opened time"),
+            Self::TitleAsc | Self::TitleDesc => t(locale, "时间未知", "Unknown time"),
+        };
+        format_timestamp_relative_at(self.workspace_timestamp(ws), now, locale)
+            .unwrap_or_else(|| fallback.to_string())
+    }
+
+    /// 使用当前本地时间格式化工作区副标题相对时间。
+    pub fn workspace_subtitle(self, ws: &WorkspaceSummary, locale: Locale) -> String {
+        self.workspace_subtitle_at(ws, Local::now(), locale)
     }
 }
 
@@ -211,37 +267,28 @@ pub fn validate_workspace_name(raw: &str, locale: Locale) -> Result<String, Stri
     Ok(trimmed.to_string())
 }
 
-/// 兼容秒级与毫秒级 Unix 时间戳，统一转换为毫秒。
-pub fn normalize_timestamp_ms(ts: u64) -> u64 {
-    if ts < 10_000_000_000 {
-        ts.saturating_mul(1000)
-    } else {
-        ts
-    }
-}
-
-/// 格式化 Unix 时间戳（自动兼容秒/毫秒）为 `YYYY/MM/DD`。
-pub fn format_timestamp_date(ts_raw: Option<u64>, locale: Locale) -> String {
-    let Some(raw) = ts_raw else {
-        return t(locale, "未知日期", "Unknown date").to_string();
-    };
-    let secs = (normalize_timestamp_ms(raw) / 1000) as i64;
-    match Local.timestamp_opt(secs, 0).single() {
-        Some(dt) => format!("{:04}/{:02}/{:02}", dt.year(), dt.month(), dt.day()),
-        None => t(locale, "未知日期", "Unknown date").to_string(),
-    }
-}
-
-/// 按排序方式对工作区列表执行稳定排序。
+/// 按排序方式对工作区列表执行稳定排序（时间排序时未知时间始终置底）。
 pub fn sort_workspaces(items: &mut [WorkspaceSummary], sort: WorkspaceSortMode) {
     items.sort_by(|a, b| {
         let ord = match sort {
-            WorkspaceSortMode::ModifiedDesc => b.modified_at.cmp(&a.modified_at),
-            WorkspaceSortMode::ModifiedAsc => a.modified_at.cmp(&b.modified_at),
-            WorkspaceSortMode::OpenedDesc => b.last_opened_at.cmp(&a.last_opened_at),
-            WorkspaceSortMode::OpenedAsc => a.last_opened_at.cmp(&b.last_opened_at),
-            WorkspaceSortMode::CreatedDesc => b.created_at.cmp(&a.created_at),
-            WorkspaceSortMode::CreatedAsc => a.created_at.cmp(&b.created_at),
+            WorkspaceSortMode::ModifiedDesc => {
+                compare_optional_timestamps(a.modified_at, b.modified_at, true)
+            }
+            WorkspaceSortMode::ModifiedAsc => {
+                compare_optional_timestamps(a.modified_at, b.modified_at, false)
+            }
+            WorkspaceSortMode::OpenedDesc => {
+                compare_optional_timestamps(a.last_opened_at, b.last_opened_at, true)
+            }
+            WorkspaceSortMode::OpenedAsc => {
+                compare_optional_timestamps(a.last_opened_at, b.last_opened_at, false)
+            }
+            WorkspaceSortMode::CreatedDesc => {
+                compare_optional_timestamps(a.created_at, b.created_at, true)
+            }
+            WorkspaceSortMode::CreatedAsc => {
+                compare_optional_timestamps(a.created_at, b.created_at, false)
+            }
             WorkspaceSortMode::TitleAsc => a
                 .display_name
                 .to_lowercase()
@@ -256,48 +303,12 @@ pub fn sort_workspaces(items: &mut [WorkspaceSummary], sort: WorkspaceSortMode) 
     });
 }
 
-fn date_bucket(ts_raw: Option<u64>, now_ms: u64, locale: Locale) -> (String, String) {
-    let Some(raw) = ts_raw else {
-        return (
-            "z-unknown".to_string(),
-            t(locale, "更早", "Earlier").to_string(),
-        );
-    };
-    let ts = normalize_timestamp_ms(raw);
-    let day_ms = 86_400_000_u64;
-    if now_ms >= ts && now_ms - ts < 7 * day_ms {
-        return (
-            "0-7d".to_string(),
-            t(locale, "过去 7 天", "Previous 7 Days").to_string(),
-        );
-    }
-    if now_ms >= ts && now_ms - ts < 30 * day_ms {
-        return (
-            "1-30d".to_string(),
-            t(locale, "过去 30 天", "Previous 30 Days").to_string(),
-        );
-    }
-    if let Some(dt) = Local.timestamp_opt((ts / 1000) as i64, 0).single() {
-        let key = format!("2-{:04}-{:02}", 9999 - dt.year(), 99 - dt.month());
-        let label = if locale.is_zh() {
-            format!("{} 年 {} 月", dt.year(), dt.month())
-        } else {
-            format!("{:04}-{:02}", dt.year(), dt.month())
-        };
-        return (key, label);
-    }
-    (
-        "z-unknown".to_string(),
-        t(locale, "更早", "Earlier").to_string(),
-    )
-}
-
-/// 对工作区列表执行排序与分组。
-pub fn group_workspaces(
+/// 按给定本地基准时间对工作区列表执行排序与分组。
+pub fn group_workspaces_at(
     items: &[WorkspaceSummary],
     sort: WorkspaceSortMode,
     group: WorkspaceGroupMode,
-    now_ms: u64,
+    now: DateTime<Local>,
     locale: Locale,
 ) -> Vec<WorkspaceSectionGroup> {
     let mut sorted = items.to_vec();
@@ -338,31 +349,33 @@ pub fn group_workspaces(
             }
             out
         }
-        WorkspaceGroupMode::ByDate => {
-            let mut buckets: BTreeMap<String, (String, Vec<WorkspaceSummary>)> = BTreeMap::new();
-            for item in sorted {
-                let ts = match sort {
-                    WorkspaceSortMode::OpenedDesc | WorkspaceSortMode::OpenedAsc => {
-                        item.last_opened_at.or(item.modified_at)
-                    }
-                    WorkspaceSortMode::CreatedDesc | WorkspaceSortMode::CreatedAsc => {
-                        item.created_at.or(item.modified_at)
-                    }
-                    _ => item.modified_at.or(item.last_opened_at).or(item.created_at),
-                };
-                let (key, title) = date_bucket(ts, now_ms, locale);
-                buckets
-                    .entry(key)
-                    .or_insert_with(|| (title, Vec::new()))
-                    .1
-                    .push(item);
-            }
-            buckets
-                .into_iter()
-                .map(|(key, (title, items))| WorkspaceSectionGroup { key, title, items })
-                .collect()
-        }
+        WorkspaceGroupMode::ByDate => group_items_by_date_at(
+            sorted,
+            |item| sort.workspace_timestamp(item),
+            sort.date_group_direction(),
+            now,
+            locale,
+        )
+        .into_iter()
+        .map(|section| WorkspaceSectionGroup {
+            key: section.id,
+            title: section.title,
+            items: section.items,
+        })
+        .collect(),
     }
+}
+
+/// 对工作区列表执行排序与分组。
+pub fn group_workspaces(
+    items: &[WorkspaceSummary],
+    sort: WorkspaceSortMode,
+    group: WorkspaceGroupMode,
+    now_ms: u64,
+    locale: Locale,
+) -> Vec<WorkspaceSectionGroup> {
+    let now = timestamp_to_local_datetime(Some(now_ms)).unwrap_or_else(Local::now);
+    group_workspaces_at(items, sort, group, now, locale)
 }
 
 /// 扫描结果摘要。
@@ -700,6 +713,7 @@ pub mod core_bridge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn sample(id: &str, name: &str, modified: Option<u64>, kind: StorageKind) -> WorkspaceSummary {
         WorkspaceSummary {
@@ -795,5 +809,110 @@ mod tests {
             )
             .is_empty()
         );
+    }
+
+    #[test]
+    fn groups_workspaces_with_ios_notes_buckets_and_sort_direction() {
+        let now_dt = Local
+            .with_ymd_and_hms(2027, 4, 15, 19, 38, 0)
+            .single()
+            .unwrap();
+        let ts_ms = |y, m, d, hh, mm| -> Option<u64> {
+            Some(
+                Local
+                    .with_ymd_and_hms(y, m, d, hh, mm, 0)
+                    .single()
+                    .unwrap()
+                    .timestamp_millis() as u64,
+            )
+        };
+        let items = vec![
+            sample("unknown", "Unknown", None, StorageKind::Managed),
+            sample(
+                "today",
+                "Today",
+                ts_ms(2027, 4, 15, 8, 5),
+                StorageKind::Managed,
+            ),
+            sample(
+                "yesterday",
+                "Yesterday",
+                ts_ms(2027, 4, 14, 23, 50),
+                StorageKind::Managed,
+            ),
+            sample(
+                "past7",
+                "Past7",
+                ts_ms(2027, 4, 11, 10, 0),
+                StorageKind::Managed,
+            ),
+            sample(
+                "past30",
+                "Past30",
+                ts_ms(2027, 3, 25, 10, 0),
+                StorageKind::Managed,
+            ),
+            sample(
+                "month",
+                "Feb",
+                ts_ms(2027, 2, 10, 10, 0),
+                StorageKind::Managed,
+            ),
+            sample(
+                "year",
+                "LastYear",
+                ts_ms(2026, 12, 13, 10, 0),
+                StorageKind::Managed,
+            ),
+        ];
+
+        // 降序：今天 -> 昨天 -> 过去 7 天 -> 过去 30 天 -> 2月 -> 2026年 -> 日期未知
+        let desc = group_workspaces(
+            &items,
+            WorkspaceSortMode::ModifiedDesc,
+            WorkspaceGroupMode::ByDate,
+            now_dt.timestamp_millis() as u64,
+            Locale::Zh,
+        );
+        let desc_titles: Vec<&str> = desc.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(
+            desc_titles,
+            vec![
+                "今天",
+                "昨天",
+                "过去 7 天",
+                "过去 30 天",
+                "2月",
+                "2026年",
+                "日期未知"
+            ]
+        );
+
+        // 升序：最旧分组在前，日期未知仍位于末尾
+        let asc = group_workspaces(
+            &items,
+            WorkspaceSortMode::ModifiedAsc,
+            WorkspaceGroupMode::ByDate,
+            now_dt.timestamp_millis() as u64,
+            Locale::Zh,
+        );
+        let asc_titles: Vec<&str> = asc.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(
+            asc_titles,
+            vec![
+                "2026年",
+                "2月",
+                "过去 30 天",
+                "过去 7 天",
+                "昨天",
+                "今天",
+                "日期未知"
+            ]
+        );
+
+        // 升序排序时未知时间也应置底
+        let mut sorted_asc = items.clone();
+        sort_workspaces(&mut sorted_asc, WorkspaceSortMode::ModifiedAsc);
+        assert_eq!(sorted_asc.last().unwrap().id, "unknown");
     }
 }

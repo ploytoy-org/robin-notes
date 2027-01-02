@@ -177,11 +177,13 @@ fn render_explorer_panel(app: AppState, window_id: String) -> impl IntoElement {
                             .items(sort_items)
                             .on_select(move |id: &SharedString| {
                                 let next = match id.as_str() {
-                                    "NameAsc" => ExplorerSortMode::NameAsc,
-                                    "NameDesc" => ExplorerSortMode::NameDesc,
                                     "ModifiedDesc" => ExplorerSortMode::ModifiedDesc,
                                     "ModifiedAsc" => ExplorerSortMode::ModifiedAsc,
-                                    _ => ExplorerSortMode::NameAsc,
+                                    "CreatedDesc" => ExplorerSortMode::CreatedDesc,
+                                    "CreatedAsc" => ExplorerSortMode::CreatedAsc,
+                                    "NameAsc" => ExplorerSortMode::NameAsc,
+                                    "NameDesc" => ExplorerSortMode::NameDesc,
+                                    _ => ExplorerSortMode::default(),
                                 };
                                 app.explorer_sort.set(next);
                             }),

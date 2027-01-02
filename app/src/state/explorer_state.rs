@@ -2,6 +2,7 @@
 //! 同时服务桌面端文件树（含多选移动与剪贴板）和移动端逐层页面栈 / Tree 双模浏览。
 
 use crate::i18n::{Locale, t};
+use crate::state::date_utils::{DateGroupDirection, compare_optional_timestamps};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -61,35 +62,63 @@ pub struct ExplorerEntry {
     pub parent: String,
     pub kind: EntryKind,
     pub size_bytes: u64,
+    #[serde(default)]
+    pub created_at: Option<u64>,
     pub modified_at: Option<u64>,
     /// 文本缓存（内存工作区或加载后同步缓存）。
     pub content: Option<String>,
 }
 
-/// 文件列表排序方式。
+/// 文件列表排序方式（完整对标旧版 `lonanote_rn`：修改时间 / 创建时间 / 名称）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum ExplorerSortMode {
     #[default]
-    NameAsc,
-    NameDesc,
     ModifiedDesc,
     ModifiedAsc,
+    CreatedDesc,
+    CreatedAsc,
+    NameAsc,
+    NameDesc,
 }
 
 impl ExplorerSortMode {
-    pub const ALL: [Self; 4] = [
-        Self::NameAsc,
-        Self::NameDesc,
+    pub const ALL: [Self; 6] = [
         Self::ModifiedDesc,
         Self::ModifiedAsc,
+        Self::CreatedDesc,
+        Self::CreatedAsc,
+        Self::NameAsc,
+        Self::NameDesc,
     ];
 
     pub fn label(self, locale: Locale) -> &'static str {
         match self {
+            Self::ModifiedDesc => t(locale, "最近修改（默认）", "Last Modified (Default)"),
+            Self::ModifiedAsc => t(locale, "最早修改", "Oldest Modified"),
+            Self::CreatedDesc => t(locale, "最近创建", "Recently Created"),
+            Self::CreatedAsc => t(locale, "最早创建", "Oldest Created"),
             Self::NameAsc => t(locale, "名称：A–Z", "Name: A–Z"),
             Self::NameDesc => t(locale, "名称：Z–A", "Name: Z–A"),
-            Self::ModifiedDesc => t(locale, "最近修改", "Last Modified"),
-            Self::ModifiedAsc => t(locale, "最早修改", "Oldest Modified"),
+        }
+    }
+
+    /// 返回当前排序方式用于展示和日期分组的时间戳字段。
+    pub fn entry_timestamp(self, entry: &ExplorerEntry) -> Option<u64> {
+        match self {
+            Self::CreatedDesc | Self::CreatedAsc => entry.created_at,
+            Self::ModifiedDesc | Self::ModifiedAsc | Self::NameAsc | Self::NameDesc => {
+                entry.modified_at
+            }
+        }
+    }
+
+    /// 返回按日期分组时的组间排序方向（名称排序时默认新日期在前）。
+    pub fn date_group_direction(self) -> DateGroupDirection {
+        match self {
+            Self::ModifiedAsc | Self::CreatedAsc => DateGroupDirection::Ascending,
+            Self::ModifiedDesc | Self::CreatedDesc | Self::NameAsc | Self::NameDesc => {
+                DateGroupDirection::Descending
+            }
         }
     }
 }
@@ -208,8 +237,18 @@ fn sort_entries(items: &mut [ExplorerEntry], sort: ExplorerSortMode, folders_fir
         let mode_ord = match sort {
             ExplorerSortMode::NameAsc => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
             ExplorerSortMode::NameDesc => b.name.to_lowercase().cmp(&a.name.to_lowercase()),
-            ExplorerSortMode::ModifiedDesc => b.modified_at.cmp(&a.modified_at),
-            ExplorerSortMode::ModifiedAsc => a.modified_at.cmp(&b.modified_at),
+            ExplorerSortMode::ModifiedDesc => {
+                compare_optional_timestamps(a.modified_at, b.modified_at, true)
+            }
+            ExplorerSortMode::ModifiedAsc => {
+                compare_optional_timestamps(a.modified_at, b.modified_at, false)
+            }
+            ExplorerSortMode::CreatedDesc => {
+                compare_optional_timestamps(a.created_at, b.created_at, true)
+            }
+            ExplorerSortMode::CreatedAsc => {
+                compare_optional_timestamps(a.created_at, b.created_at, false)
+            }
         };
         folder_ord.then(mode_ord).then_with(|| a.path.cmp(&b.path))
     });
@@ -241,6 +280,7 @@ impl WorkspaceFileTree {
             parent: String::new(),
             kind: EntryKind::Directory,
             size_bytes: 0,
+            created_at: Some(ts),
             modified_at: Some(ts),
             content: None,
         });
@@ -250,6 +290,7 @@ impl WorkspaceFileTree {
             parent: "assets".into(),
             kind: EntryKind::Image,
             size_bytes: 16_384,
+            created_at: Some(ts),
             modified_at: Some(ts),
             content: None,
         });
@@ -259,6 +300,7 @@ impl WorkspaceFileTree {
             parent: String::new(),
             kind: EntryKind::Directory,
             size_bytes: 0,
+            created_at: Some(ts.saturating_sub(3_600_000)),
             modified_at: Some(ts.saturating_sub(3_600_000)),
             content: None,
         });
@@ -268,6 +310,7 @@ impl WorkspaceFileTree {
             parent: "docs".into(),
             kind: EntryKind::Markdown,
             size_bytes: 256,
+            created_at: Some(ts.saturating_sub(3_600_000)),
             modified_at: Some(ts.saturating_sub(3_600_000)),
             content: Some("# 架构手稿\n\n## 模块边界\n\n- state 共享状态层\n- features 同构业务内容\n- shells 物理隔离双端外壳\n".into()),
         });
@@ -277,6 +320,7 @@ impl WorkspaceFileTree {
             parent: String::new(),
             kind: EntryKind::Markdown,
             size_bytes: readme.len() as u64,
+            created_at: Some(ts),
             modified_at: Some(ts),
             content: Some(readme),
         });
@@ -286,6 +330,7 @@ impl WorkspaceFileTree {
             parent: String::new(),
             kind: EntryKind::Markdown,
             size_bytes: notes_doc.len() as u64,
+            created_at: Some(ts.saturating_sub(600_000)),
             modified_at: Some(ts.saturating_sub(600_000)),
             content: Some(notes_doc.into()),
         });
@@ -422,13 +467,15 @@ impl WorkspaceFileTree {
             )
             .to_string());
         }
+        let ts = now_ms();
         let entry = ExplorerEntry {
             path: path.clone(),
             name: name.clone(),
             parent: parent.trim_matches('/').to_string(),
             kind: EntryKind::from_name(&name, false),
             size_bytes: initial_content.len() as u64,
-            modified_at: Some(now_ms()),
+            created_at: Some(ts),
+            modified_at: Some(ts),
             content: Some(initial_content),
         };
         self.entries.insert(path, entry.clone());
@@ -450,13 +497,15 @@ impl WorkspaceFileTree {
         if self.entries.contains_key(&path) {
             return Err(t(locale, "同名文件夹已存在", "Folder already exists").to_string());
         }
+        let ts = now_ms();
         let entry = ExplorerEntry {
             path: path.clone(),
             name,
             parent: parent.trim_matches('/').to_string(),
             kind: EntryKind::Directory,
             size_bytes: 0,
-            modified_at: Some(now_ms()),
+            created_at: Some(ts),
+            modified_at: Some(ts),
             content: None,
         };
         self.entries.insert(path, entry.clone());
@@ -590,13 +639,15 @@ impl WorkspaceFileTree {
                 };
                 let new_name = entry_file_name(&new_path);
                 let new_parent = parent_rel_path(&new_path);
+                let ts = now_ms();
                 additions.push(ExplorerEntry {
                     path: new_path,
                     name: new_name.clone(),
                     parent: new_parent,
                     kind: EntryKind::from_name(&new_name, entry.kind.is_dir()),
                     size_bytes: entry.size_bytes,
-                    modified_at: Some(now_ms()),
+                    created_at: if copy { Some(ts) } else { entry.created_at },
+                    modified_at: Some(ts),
                     content: entry.content.clone(),
                 });
             }
@@ -700,6 +751,7 @@ pub mod fs_bridge {
                         parent,
                         kind,
                         size_bytes: item.metadata.size.unwrap_or(0),
+                        created_at: item.metadata.created_at,
                         modified_at: item.metadata.modified_at,
                         content,
                     });
@@ -840,5 +892,68 @@ mod tests {
         let removed = tree.remove_entries(&["周记.md".into()]);
         assert_eq!(removed, vec!["周记.md".to_string()]);
         assert!(!tree.entries.contains_key("周记.md"));
+    }
+
+    #[test]
+    fn sorts_by_modified_and_created_time_with_unknown_always_last() {
+        let mut tree = WorkspaceFileTree::default();
+        tree.insert_entry(ExplorerEntry {
+            path: "unknown.md".into(),
+            name: "unknown.md".into(),
+            parent: String::new(),
+            kind: EntryKind::Markdown,
+            size_bytes: 0,
+            created_at: None,
+            modified_at: None,
+            content: None,
+        });
+        tree.insert_entry(ExplorerEntry {
+            path: "old.md".into(),
+            name: "old.md".into(),
+            parent: String::new(),
+            kind: EntryKind::Markdown,
+            size_bytes: 0,
+            created_at: Some(200),
+            modified_at: Some(100),
+            content: None,
+        });
+        tree.insert_entry(ExplorerEntry {
+            path: "new.md".into(),
+            name: "new.md".into(),
+            parent: String::new(),
+            kind: EntryKind::Markdown,
+            size_bytes: 0,
+            created_at: Some(100),
+            modified_at: Some(300),
+            content: None,
+        });
+
+        let mod_desc: Vec<_> = tree
+            .children_of("", ExplorerSortMode::ModifiedDesc, true)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(mod_desc, vec!["new.md", "old.md", "unknown.md"]);
+
+        let mod_asc: Vec<_> = tree
+            .children_of("", ExplorerSortMode::ModifiedAsc, true)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(mod_asc, vec!["old.md", "new.md", "unknown.md"]);
+
+        let created_desc: Vec<_> = tree
+            .children_of("", ExplorerSortMode::CreatedDesc, true)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(created_desc, vec!["old.md", "new.md", "unknown.md"]);
+
+        let created_asc: Vec<_> = tree
+            .children_of("", ExplorerSortMode::CreatedAsc, true)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(created_asc, vec!["new.md", "old.md", "unknown.md"]);
     }
 }

@@ -848,6 +848,7 @@ fn render_notes_tab(
                                     ui::NativeListOptions::default()
                                         .navigation_page()
                                         .tint_header()
+                                        .collapsing_leading_title(workspace_name.clone())
                                         .large_title_collapsed(title_collapsed)
                                         .on_exit_edit(exit_note_edit)
                                 } else {
@@ -1048,7 +1049,12 @@ fn render_notes_tab(
                                     return Vec::new();
                                 }
                                 let icon = MobileNavTabId::Workspaces.sf_symbol();
-                                let item = if !cfg!(target_os = "ios") || title_collapsed.get() {
+                                // iOS 上由 `collapsing_leading_title` 在 UIKit 主线程直接以显式
+                                // `setLeftBarButtonItems:animated:YES` 执行双向过渡，避免 Rust 侧
+                                // 重建 `header_left_items` 走 NSH 非动画替换导致连续拖拽时偶发跳变。
+                                let item = if cfg!(target_os = "ios") {
+                                    HeaderItem::symbol_title(icon, workspace_name.as_str())
+                                } else if title_collapsed.get() {
                                     HeaderItem::symbol(icon)
                                 } else {
                                     HeaderItem::symbol_title(icon, workspace_name.as_str())

@@ -185,7 +185,7 @@ fn render_explorer_panel(app: AppState, window_id: String) -> impl IntoElement {
                                     "NameDesc" => ExplorerSortMode::NameDesc,
                                     _ => ExplorerSortMode::default(),
                                 };
-                                app.explorer_sort.set(next);
+                                app.set_explorer_sort(next);
                             }),
                     )
                     .child(
@@ -381,13 +381,13 @@ fn render_explorer_panel(app: AppState, window_id: String) -> impl IntoElement {
                 let win_click = window_id.clone();
                 let path_click = path.clone();
 
-                let mut menu_items = Vec::new();
+                let mut primary_items = Vec::new();
                 if is_dir {
-                    menu_items.push(DropdownItem::new(
+                    primary_items.push(DropdownItem::new(
                         "entry.new-note",
                         t(locale, "在此新建笔记", "New Note Here"),
                     ));
-                    menu_items.push(DropdownItem::new(
+                    primary_items.push(DropdownItem::new(
                         "entry.new-folder",
                         t(locale, "在此新建文件夹", "New Folder Here"),
                     ));
@@ -395,24 +395,48 @@ fn render_explorer_panel(app: AppState, window_id: String) -> impl IntoElement {
                         .clipboard
                         .with(|c| c.as_ref().is_some_and(|x| x.workspace_id == ws_id))
                     {
-                        menu_items.push(DropdownItem::new(
+                        primary_items.push(DropdownItem::new(
                             "entry.paste",
                             t(locale, "粘贴到此文件夹", "Paste Here"),
                         ));
                     }
                 } else {
-                    menu_items.push(DropdownItem::new("entry.open", t(locale, "打开", "Open")));
+                    primary_items.push(DropdownItem::new("entry.open", t(locale, "打开", "Open")));
                 }
-                menu_items.extend([
-                    DropdownItem::new("entry.rename", t(locale, "重命名", "Rename")),
-                    DropdownItem::new("entry.duplicate", t(locale, "创建副本", "Duplicate")),
-                    DropdownItem::new("entry.cut", t(locale, "剪切", "Cut")),
-                    DropdownItem::new("entry.copy", t(locale, "复制", "Copy")),
-                    DropdownItem::new("entry.move", t(locale, "移动到...", "Move To...")),
-                    DropdownItem::new("entry.copy-to", t(locale, "复制到...", "Copy To...")),
-                    DropdownItem::new("entry.details", t(locale, "查看详情", "Details")),
-                    DropdownItem::new("entry.delete", t(locale, "删除", "Delete")),
-                ]);
+                let menu_items = vec![
+                    DropdownItem::section("", primary_items),
+                    DropdownItem::section(
+                        "",
+                        [
+                            DropdownItem::new("entry.rename", t(locale, "重命名", "Rename")),
+                            DropdownItem::new(
+                                "entry.duplicate",
+                                t(locale, "创建副本", "Duplicate"),
+                            ),
+                        ],
+                    ),
+                    DropdownItem::section(
+                        "",
+                        [
+                            DropdownItem::new("entry.cut", t(locale, "剪切", "Cut")),
+                            DropdownItem::new("entry.copy", t(locale, "复制", "Copy")),
+                            DropdownItem::new("entry.move", t(locale, "移动到...", "Move To...")),
+                            DropdownItem::new(
+                                "entry.copy-to",
+                                t(locale, "复制到...", "Copy To..."),
+                            ),
+                        ],
+                    ),
+                    DropdownItem::section(
+                        "",
+                        [DropdownItem::new(
+                            "entry.details",
+                            t(locale, "查看详情", "Details"),
+                        )],
+                    ),
+                    DropdownItem::new("entry.delete", t(locale, "删除", "Delete"))
+                        .destructive(true),
+                ];
 
                 let ws_menu = ws_id.clone();
                 let win_menu = window_id.clone();

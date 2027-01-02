@@ -168,6 +168,7 @@ pub struct AppState {
     // 阶段 4+5：文件树、搜索替换、共享文档与多分屏/分离辅助窗口状态
     pub file_trees: Signal<HashMap<String, WorkspaceFileTree>>,
     pub explorer_sort: Signal<ExplorerSortMode>,
+    pub explorer_group_by_date: Signal<bool>,
     pub clipboard: Signal<Option<FileClipboard>>,
     pub search_options: Signal<SearchOptions>,
     pub documents: Signal<HashMap<String, DocumentSession>>,
@@ -328,6 +329,11 @@ impl AppState {
             );
         }
 
+        let initial_workspace_sort = prefs.workspace_sort;
+        let initial_workspace_group = prefs.workspace_group;
+        let initial_explorer_sort = prefs.explorer_sort;
+        let initial_explorer_group_by_date = prefs.explorer_group_by_date;
+
         Self {
             capabilities,
             system_language: signal(system_language),
@@ -340,14 +346,15 @@ impl AppState {
             focused_window_id: signal(MAIN_WINDOW_ID.to_string()),
             active_modal: signal(None),
             workspaces: signal(initial_workspaces),
-            workspace_sort: signal(WorkspaceSortMode::default()),
-            workspace_group: signal(WorkspaceGroupMode::default()),
+            workspace_sort: signal(initial_workspace_sort),
+            workspace_group: signal(initial_workspace_group),
             ownership: signal(ownership),
             workspace_settings: signal(HashMap::new()),
             mobile_active_tab: signal(MobileNavTabId::Notes),
             status_banner: signal(None),
             file_trees: signal(trees),
-            explorer_sort: signal(ExplorerSortMode::default()),
+            explorer_sort: signal(initial_explorer_sort),
+            explorer_group_by_date: signal(initial_explorer_group_by_date),
             clipboard: signal(None),
             search_options: signal(SearchOptions::default()),
             documents: signal(HashMap::new()),
@@ -467,6 +474,30 @@ impl AppState {
         // 切换逐层/Tree 模式时重置目录栈，避免展示失效子路径。
         self.mobile_folder_stack.set(Vec::new());
         self.update_ui_prefs(|p| p.mobile_explorer_mode = mode);
+    }
+
+    pub fn set_explorer_sort(self, mode: ExplorerSortMode) {
+        self.explorer_sort.set(mode);
+        self.ui_prefs.update(|p| p.explorer_sort = mode);
+        self.persist_ui_prefs();
+    }
+
+    pub fn set_explorer_group_by_date(self, enabled: bool) {
+        self.explorer_group_by_date.set(enabled);
+        self.ui_prefs.update(|p| p.explorer_group_by_date = enabled);
+        self.persist_ui_prefs();
+    }
+
+    pub fn set_workspace_sort(self, mode: WorkspaceSortMode) {
+        self.workspace_sort.set(mode);
+        self.ui_prefs.update(|p| p.workspace_sort = mode);
+        self.persist_ui_prefs();
+    }
+
+    pub fn set_workspace_group(self, mode: WorkspaceGroupMode) {
+        self.workspace_group.set(mode);
+        self.ui_prefs.update(|p| p.workspace_group = mode);
+        self.persist_ui_prefs();
     }
 
     pub fn open_modal(self, owner_window_id: impl Into<String>, req: ModalRequest) {

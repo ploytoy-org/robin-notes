@@ -109,15 +109,38 @@ fn mobile_note_list_model(
         let mut row = ListRow::new(entry.path.clone(), title)
             .symbol(icon)
             .subtitle(&subtitle)
-            .menu(&[
-                t(cfg.locale, "重命名", "Rename"),
-                t(cfg.locale, "创建副本", "Duplicate"),
-                t(cfg.locale, "剪切", "Cut"),
-                t(cfg.locale, "复制", "Copy"),
-                t(cfg.locale, "移动到...", "Move To..."),
-                t(cfg.locale, "复制到...", "Copy To..."),
-                t(cfg.locale, "查看详情", "Details"),
-                t(cfg.locale, "删除", "Delete"),
+            .menu_items([
+                DropdownItem::section(
+                    "",
+                    [
+                        DropdownItem::new("rename", t(cfg.locale, "重命名", "Rename"))
+                            .icon("pencil"),
+                        DropdownItem::new("duplicate", t(cfg.locale, "创建副本", "Duplicate"))
+                            .icon("doc.on.doc"),
+                    ],
+                ),
+                DropdownItem::section(
+                    "",
+                    [
+                        DropdownItem::new("cut", t(cfg.locale, "剪切", "Cut")).icon("scissors"),
+                        DropdownItem::new("copy", t(cfg.locale, "复制", "Copy"))
+                            .icon("doc.on.clipboard"),
+                        DropdownItem::new("move", t(cfg.locale, "移动到...", "Move To..."))
+                            .icon("folder"),
+                        DropdownItem::new("copy-to", t(cfg.locale, "复制到...", "Copy To..."))
+                            .icon("folder.badge.plus"),
+                    ],
+                ),
+                DropdownItem::section(
+                    "",
+                    [
+                        DropdownItem::new("details", t(cfg.locale, "查看详情", "Details"))
+                            .icon("info.circle"),
+                    ],
+                ),
+                DropdownItem::new("delete", t(cfg.locale, "删除", "Delete"))
+                    .icon("trash")
+                    .destructive(true),
             ]);
         // 仅逐层模式下的目录展示右侧披露箭头（Navigation）；文件与树形目录使用无箭头 Action 行。
         if entry.kind.is_dir() && cfg.explorer_mode == MobileExplorerMode::Layered {
@@ -561,7 +584,6 @@ fn render_notes_tab(
     app: AppState,
     window_id: String,
     multi_select: Signal<bool>,
-    grouped: Signal<bool>,
 ) -> impl IntoElement {
     let editor_window = window_id.clone();
     let opened_document = computed(move || {
@@ -623,7 +645,7 @@ fn render_notes_tab(
                         let explorer_mode = app.ui_prefs.with(|p| p.mobile_explorer_mode);
                         let sort_mode = app.explorer_sort.get();
                         let folders_first = app.ui_prefs.with(|p| p.folders_first);
-                        let by_date = sort_mode.effective_grouped(grouped.get())
+                        let by_date = sort_mode.effective_grouped(app.explorer_group_by_date.get())
                             && explorer_mode == MobileExplorerMode::Layered;
                         let editing = selecting.get();
                         let selected = selected_paths.get();
@@ -787,7 +809,6 @@ fn render_notes_tab(
                     false,
                     list_options,
                     move |row_id: &str, action: ListAction| {
-                        let locale = app.locale();
                         let action_win = win_list.get_untracked();
                         let Some(ws) = app.workspace_for_window(&action_win) else {
                             if row_id == "open" && action == ListAction::Press {
@@ -835,52 +856,50 @@ fn render_notes_tab(
                             ListAction::Menu(action) => {
                                 let path = row_id.to_string();
                                 match action.as_str() {
-                                    value if value == t(locale, "重命名", "Rename") => {
-                                        app.open_modal(
-                                            action_win,
-                                            ModalRequest::RenameEntry {
-                                                workspace_id: action_ws,
-                                                rel_path: path,
-                                            },
-                                        )
-                                    }
-                                    value if value == t(locale, "创建副本", "Duplicate") => {
+                                    "rename" => app.open_modal(
+                                        action_win,
+                                        ModalRequest::RenameEntry {
+                                            workspace_id: action_ws,
+                                            rel_path: path,
+                                        },
+                                    ),
+                                    "duplicate" => {
                                         let _ = app.duplicate_file_entry(&action_ws, &path);
                                     }
-                                    value if value == t(locale, "剪切", "Cut") => app
-                                        .set_clipboard(&action_ws, vec![path], ClipboardMode::Cut),
-                                    value if value == t(locale, "复制", "Copy") => app
-                                        .set_clipboard(&action_ws, vec![path], ClipboardMode::Copy),
-                                    value if value == t(locale, "移动到...", "Move To...") => {
-                                        app.open_modal(
-                                            action_win,
-                                            ModalRequest::TransferEntries {
-                                                workspace_id: action_ws,
-                                                paths: vec![path],
-                                                copy: false,
-                                            },
-                                        )
-                                    }
-                                    value if value == t(locale, "复制到...", "Copy To...") => {
-                                        app.open_modal(
-                                            action_win,
-                                            ModalRequest::TransferEntries {
-                                                workspace_id: action_ws,
-                                                paths: vec![path],
-                                                copy: true,
-                                            },
-                                        )
-                                    }
-                                    value if value == t(locale, "查看详情", "Details") => {
-                                        app.open_modal(
-                                            action_win,
-                                            ModalRequest::EntryDetails {
-                                                workspace_id: action_ws,
-                                                rel_path: path,
-                                            },
-                                        )
-                                    }
-                                    value if value == t(locale, "删除", "Delete") => {
+                                    "cut" => app.set_clipboard(
+                                        &action_ws,
+                                        vec![path],
+                                        ClipboardMode::Cut,
+                                    ),
+                                    "copy" => app.set_clipboard(
+                                        &action_ws,
+                                        vec![path],
+                                        ClipboardMode::Copy,
+                                    ),
+                                    "move" => app.open_modal(
+                                        action_win,
+                                        ModalRequest::TransferEntries {
+                                            workspace_id: action_ws,
+                                            paths: vec![path],
+                                            copy: false,
+                                        },
+                                    ),
+                                    "copy-to" => app.open_modal(
+                                        action_win,
+                                        ModalRequest::TransferEntries {
+                                            workspace_id: action_ws,
+                                            paths: vec![path],
+                                            copy: true,
+                                        },
+                                    ),
+                                    "details" => app.open_modal(
+                                        action_win,
+                                        ModalRequest::EntryDetails {
+                                            workspace_id: action_ws,
+                                            rel_path: path,
+                                        },
+                                    ),
+                                    "delete" => {
                                         confirm_mobile_delete(app, action_ws, vec![path], || {})
                                     }
                                     _ => {}
@@ -1016,7 +1035,7 @@ fn render_notes_tab(
                         let current = app.workspace_for_window(&win_right).map(|w| w.id);
                         let explorer_mode = app.ui_prefs.with(|p| p.mobile_explorer_mode);
                         let sort_mode = app.explorer_sort.get();
-                        let by_date = sort_mode.effective_grouped(grouped.get())
+                        let by_date = sort_mode.effective_grouped(app.explorer_group_by_date.get())
                             && explorer_mode == MobileExplorerMode::Layered;
                         let mut items = vec![
                             Menu::new(t(locale, "选择", "Select"))
@@ -1048,7 +1067,7 @@ fn render_notes_tab(
                             ExplorerSortMode::ALL.into_iter().map(|mode| {
                                 Menu::new(mode.label(locale))
                                     .checked(mode == sort_mode)
-                                    .on_select(move || app.explorer_sort.set(mode))
+                                    .on_select(move || app.set_explorer_sort(mode))
                             }),
                         ));
                         if explorer_mode == MobileExplorerMode::Layered {
@@ -1058,11 +1077,11 @@ fn render_notes_tab(
                                     Menu::new(t(locale, "按日期分组", "Group by Date"))
                                         .checked(by_date)
                                         .disabled(sort_mode.is_name_sort())
-                                        .on_select(move || grouped.set(true)),
+                                        .on_select(move || app.set_explorer_group_by_date(true)),
                                     Menu::new(t(locale, "不分组", "None"))
                                         .checked(!by_date)
                                         .disabled(sort_mode.is_name_sort())
-                                        .on_select(move || grouped.set(false)),
+                                        .on_select(move || app.set_explorer_group_by_date(false)),
                                 ],
                             ));
                         }
@@ -1228,8 +1247,9 @@ fn render_notes_tab(
                             let cur_id = app.workspace_for_window(&win_action).map(|w| w.id);
                             let explorer_mode = app.ui_prefs.with(|p| p.mobile_explorer_mode);
                             let sort_mode = app.explorer_sort.get();
-                            let by_date = sort_mode.effective_grouped(grouped.get())
-                                && explorer_mode == MobileExplorerMode::Layered;
+                            let by_date =
+                                sort_mode.effective_grouped(app.explorer_group_by_date.get())
+                                    && explorer_mode == MobileExplorerMode::Layered;
                             let mut actions = vec![DropdownItem::new(
                                 "select",
                                 t(locale, "选择", "Select"),
@@ -1332,8 +1352,8 @@ fn render_notes_tab(
                                             );
                                         }
                                     }
-                                    "group:date" => grouped.set(true),
-                                    "group:none" => grouped.set(false),
+                                    "group:date" => app.set_explorer_group_by_date(true),
+                                    "group:none" => app.set_explorer_group_by_date(false),
                                     "switch-ws" => manage(),
                                     other => {
                                         if let Some(idx) = other
@@ -1341,7 +1361,7 @@ fn render_notes_tab(
                                             .and_then(|s| s.parse::<usize>().ok())
                                             && let Some(&mode) = ExplorerSortMode::ALL.get(idx)
                                         {
-                                            app.explorer_sort.set(mode);
+                                            app.set_explorer_sort(mode);
                                         }
                                     }
                                 })
@@ -1832,7 +1852,6 @@ fn render_mobile_settings_tab(app: AppState, window_id: String) -> impl IntoElem
 pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
     let win_content = window_id.clone();
     let multi_select = signal(false);
-    let grouped = signal(true);
 
     view()
         .flex_1()
@@ -1859,8 +1878,7 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
 
                     match active {
                         MobileNavTabId::Notes => {
-                            render_notes_tab(app, win_content.clone(), multi_select, grouped)
-                                .into_element()
+                            render_notes_tab(app, win_content.clone(), multi_select).into_element()
                         }
                         MobileNavTabId::Workspaces => {
                             workspace::manager_view::workspace_manager_view(
@@ -2120,14 +2138,16 @@ mod mobile_note_list_tests {
         ));
         assert!(matches!(mapped[1].2, nsh_components::ui::ListKind::Action));
         assert!(matches!(mapped[2].2, nsh_components::ui::ListKind::Action));
-        assert_eq!(
-            model.sections[0].rows[0].menu.as_ref().unwrap()[0],
-            "Rename"
-        );
-        assert_eq!(
-            model.sections[0].rows[0].menu.as_ref().unwrap()[7],
-            "Delete"
-        );
+        let menu = model.sections[0].rows[0].menu.as_ref().unwrap();
+        assert_eq!(menu.len(), 4);
+        assert!(menu[0].inline);
+        assert_eq!(menu[0].items[0].id.as_str(), "rename");
+        assert_eq!(menu[0].items[0].label.as_str(), "Rename");
+        assert_eq!(menu[3].id.as_str(), "delete");
+        assert_eq!(menu[3].label.as_str(), "Delete");
+        assert!(menu[3].destructive);
+        assert!(model.accepts("Ideas", &ListAction::Menu("rename".into())));
+        assert!(model.accepts("Ideas", &ListAction::Menu("delete".into())));
     }
 
     #[test]

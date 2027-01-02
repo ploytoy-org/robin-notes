@@ -3,6 +3,7 @@
 use crate::{
     i18n::{AppLanguage, Locale, t},
     platform::{PlatformCapabilities, ResolvedLayout},
+    state::{ExplorerSortMode, WorkspaceGroupMode, WorkspaceSortMode},
 };
 use nsh_components::theme::{self, Appearance};
 use serde::{Deserialize, Serialize};
@@ -362,6 +363,14 @@ pub struct GlobalUiPrefs {
     pub mobile_explorer_mode: MobileExplorerMode,
     #[serde(default)]
     pub mobile_nav: MobileNavPrefs,
+    #[serde(default)]
+    pub workspace_sort: WorkspaceSortMode,
+    #[serde(default)]
+    pub workspace_group: WorkspaceGroupMode,
+    #[serde(default)]
+    pub explorer_sort: ExplorerSortMode,
+    #[serde(default = "default_true")]
+    pub explorer_group_by_date: bool,
 }
 
 const fn default_true() -> bool {
@@ -386,6 +395,10 @@ impl Default for GlobalUiPrefs {
             editor_font_label: String::new(),
             mobile_explorer_mode: MobileExplorerMode::Layered,
             mobile_nav: MobileNavPrefs::default(),
+            workspace_sort: WorkspaceSortMode::default(),
+            workspace_group: WorkspaceGroupMode::default(),
+            explorer_sort: ExplorerSortMode::default(),
+            explorer_group_by_date: true,
         }
     }
 }
@@ -503,5 +516,37 @@ mod tests {
         assert_eq!(prefs.zoom_percent, 25);
         prefs.adjust_zoom(900);
         assert_eq!(prefs.zoom_percent, 500);
+    }
+
+    #[test]
+    fn sort_and_group_preferences_are_serialized_with_defaults_for_legacy_json() {
+        let json = serde_json::to_value(GlobalUiPrefs::default()).unwrap();
+        assert_eq!(json["explorerSort"], "modifiedDesc");
+        assert_eq!(json["explorerGroupByDate"], true);
+        assert_eq!(json["workspaceSort"], "modifiedDesc");
+        assert_eq!(json["workspaceGroup"], "byDate");
+
+        // 缺少新字段的旧配置应安全回退默认值
+        let legacy: GlobalUiPrefs = serde_json::from_str(r#"{"foldersFirst":false}"#).unwrap();
+        assert!(!legacy.folders_first);
+        assert_eq!(legacy.explorer_sort, ExplorerSortMode::ModifiedDesc);
+        assert!(legacy.explorer_group_by_date);
+        assert_eq!(legacy.workspace_sort, WorkspaceSortMode::ModifiedDesc);
+        assert_eq!(legacy.workspace_group, WorkspaceGroupMode::ByDate);
+
+        // 自定义排序与分组设置可完整序列化并还原
+        let custom = GlobalUiPrefs {
+            explorer_sort: ExplorerSortMode::CreatedAsc,
+            explorer_group_by_date: false,
+            workspace_sort: WorkspaceSortMode::OpenedDesc,
+            workspace_group: WorkspaceGroupMode::ByStorage,
+            ..GlobalUiPrefs::default()
+        };
+        let encoded = serde_json::to_string(&custom).unwrap();
+        let decoded: GlobalUiPrefs = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded.explorer_sort, ExplorerSortMode::CreatedAsc);
+        assert!(!decoded.explorer_group_by_date);
+        assert_eq!(decoded.workspace_sort, WorkspaceSortMode::OpenedDesc);
+        assert_eq!(decoded.workspace_group, WorkspaceGroupMode::ByStorage);
     }
 }

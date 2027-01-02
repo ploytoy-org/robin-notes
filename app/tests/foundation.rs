@@ -9,8 +9,9 @@ use robin_notes_app::{
     platform::PlatformCapabilities,
     render_app_root,
     state::{
-        ActivityBarLocation, AppState, LayoutMode, MAIN_WINDOW_ID, ModalRequest,
+        ActivityBarLocation, AppState, ExplorerSortMode, LayoutMode, MAIN_WINDOW_ID, ModalRequest,
         OpenWorkspaceOutcome, PanelId, SettingsPageId, SidebarSlot, StorageKind,
+        WorkspaceGroupMode, WorkspaceSortMode,
     },
 };
 
@@ -159,6 +160,22 @@ fn state_level_multi_window_ownership_and_workspace_crud_flow() {
             .unwrap();
         app.remove_workspace(MAIN_WINDOW_ID, &created.id, false)
             .unwrap();
+
+        // 排序与分组偏好同步写入 ui_prefs 以便重启后恢复
+        app.set_explorer_sort(ExplorerSortMode::CreatedAsc);
+        app.set_explorer_group_by_date(false);
+        app.set_workspace_sort(WorkspaceSortMode::OpenedDesc);
+        app.set_workspace_group(WorkspaceGroupMode::ByStorage);
+        assert_eq!(app.explorer_sort.get(), ExplorerSortMode::CreatedAsc);
+        assert!(!app.explorer_group_by_date.get());
+        assert_eq!(app.workspace_sort.get(), WorkspaceSortMode::OpenedDesc);
+        assert_eq!(app.workspace_group.get(), WorkspaceGroupMode::ByStorage);
+        app.ui_prefs.with(|p| {
+            assert_eq!(p.explorer_sort, ExplorerSortMode::CreatedAsc);
+            assert!(!p.explorer_group_by_date);
+            assert_eq!(p.workspace_sort, WorkspaceSortMode::OpenedDesc);
+            assert_eq!(p.workspace_group, WorkspaceGroupMode::ByStorage);
+        });
 
         // 布局与弹窗状态切换
         app.set_activity_bar_location(ActivityBarLocation::Top);

@@ -71,6 +71,7 @@ pub struct ExplorerEntry {
 
 /// 文件列表排序方式（完整对标旧版 `lonanote_rn`：修改时间 / 创建时间 / 名称）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum ExplorerSortMode {
     #[default]
     ModifiedDesc,

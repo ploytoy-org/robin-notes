@@ -59,12 +59,37 @@ fn mobile_workspace_list_model(
                     })
                     .checked(is_current)
                     .selectable(true)
-                    .menu(&[
-                        t(locale, "查看详情", "View Details"),
-                        t(locale, "编辑工作区", "Edit Workspace"),
-                        t(locale, "更改存储位置...", "Change Storage Location..."),
-                        t(locale, "重新定位工作区", "Locate Workspace"),
-                        t(locale, "删除工作区", "Remove Workspace"),
+                    .menu_items([
+                        DropdownItem::section(
+                            "",
+                            [
+                                DropdownItem::new("details", t(locale, "查看详情", "View Details"))
+                                    .icon("info.circle"),
+                                DropdownItem::new(
+                                    "edit",
+                                    t(locale, "编辑工作区", "Edit Workspace"),
+                                )
+                                .icon("pencil"),
+                            ],
+                        ),
+                        DropdownItem::section(
+                            "",
+                            [
+                                DropdownItem::new(
+                                    "relocate",
+                                    t(locale, "更改存储位置...", "Change Storage Location..."),
+                                )
+                                .icon("folder"),
+                                DropdownItem::new(
+                                    "rebind",
+                                    t(locale, "重新定位工作区", "Locate Workspace"),
+                                )
+                                .icon("magnifyingglass"),
+                            ],
+                        ),
+                        DropdownItem::new("remove", t(locale, "删除工作区", "Remove Workspace"))
+                            .icon("trash")
+                            .destructive(true),
                     ]),
             );
         }
@@ -188,7 +213,7 @@ pub fn workspace_manager_view(
                                         .and_then(|s| s.parse::<usize>().ok())
                                         && let Some(&mode) = WorkspaceSortMode::ALL.get(idx)
                                     {
-                                        app.workspace_sort.set(mode);
+                                        app.set_workspace_sort(mode);
                                     }
                                 }),
                         )
@@ -203,7 +228,7 @@ pub fn workspace_manager_view(
                                         .and_then(|s| s.parse::<usize>().ok())
                                         && let Some(&mode) = WorkspaceGroupMode::ALL.get(idx)
                                     {
-                                        app.workspace_group.set(mode);
+                                        app.set_workspace_group(mode);
                                     }
                                 }),
                         )
@@ -346,37 +371,73 @@ pub fn workspace_manager_view(
                                         items.iter().find(|item| item.id == row_id).cloned()
                                     }) else { return };
                                     match action.as_str() {
-                                        value if value == t(locale, "查看详情", "View Details") => {
-                                            app.open_modal(current_win.to_string(), ModalRequest::WorkspaceDetails { workspace_id: row_id.to_string() });
+                                        "details" => {
+                                            app.open_modal(
+                                                current_win.to_string(),
+                                                ModalRequest::WorkspaceDetails {
+                                                    workspace_id: row_id.to_string(),
+                                                },
+                                            );
                                         }
-                                        value if value == t(locale, "编辑工作区", "Edit Workspace") => {
-                                            if app.can_edit_workspace(&current_win, row_id) {
-                                                app.open_modal(current_win.to_string(), ModalRequest::EditWorkspace { workspace_id: row_id.to_string() });
-                                            }
+                                        "edit" if app.can_edit_workspace(&current_win, row_id) => {
+                                            app.open_modal(
+                                                current_win.to_string(),
+                                                ModalRequest::EditWorkspace {
+                                                    workspace_id: row_id.to_string(),
+                                                },
+                                            );
                                         }
-                                        value if value == t(locale, "更改存储位置...", "Change Storage Location...") => {
-                                            if app.can_edit_workspace(&current_win, row_id) {
-                                                app.open_modal(current_win.to_string(), ModalRequest::RelocateWorkspace { workspace_id: row_id.to_string() });
-                                            }
-                                        }
-                                        value if value==t(locale,"重新定位工作区","Locate Workspace")&&app.can_edit_workspace(&current_win,row_id)=>app.open_modal(current_win.to_string(),ModalRequest::RebindWorkspace{workspace_id:row_id.into()}),
-value if value == t(locale, "删除工作区", "Remove Workspace")
-                                            && app.can_edit_workspace(&current_win, row_id) =>
+                                        "relocate"
+                                            if app.can_edit_workspace(&current_win, row_id) =>
                                         {
-                                                let title = format!("{}「{}」？", t(locale, "移除工作区", "Remove Workspace"), workspace.display_name);
-                                                let workspace_id = row_id.to_string();
-                                                let app = app;
-                                                let win_id = current_win.to_string();
-                                                spawn(async move {
-                                                    let opts = ui::native_dialog().title(title)
-                                                        .description(t(locale, "将从工作区列表中移除该条目（保留磁盘文件）。", "Remove this entry from the workspace list (files on disk are kept)."))
-                                                        .cancel("cancel", t(locale, "取消", "Cancel"))
-                                                        .destructive("confirm", t(locale, "移除", "Remove"));
-                                                    if let Ok(answer) = ui::show_native_dialog(opts).await
-                                                        && answer.action.as_deref() == Some("confirm") {
-                                                        let _ = app.remove_workspace(&win_id, &workspace_id, false);
-                                                    }
-                                                });
+                                            app.open_modal(
+                                                current_win.to_string(),
+                                                ModalRequest::RelocateWorkspace {
+                                                    workspace_id: row_id.to_string(),
+                                                },
+                                            );
+                                        }
+                                        "rebind"
+                                            if app.can_edit_workspace(&current_win, row_id) =>
+                                        {
+                                            app.open_modal(
+                                                current_win.to_string(),
+                                                ModalRequest::RebindWorkspace {
+                                                    workspace_id: row_id.into(),
+                                                },
+                                            );
+                                        }
+                                        "remove"
+                                            if app.can_edit_workspace(&current_win, row_id) =>
+                                        {
+                                            let title = format!(
+                                                "{}「{}」？",
+                                                t(locale, "移除工作区", "Remove Workspace"),
+                                                workspace.display_name
+                                            );
+                                            let workspace_id = row_id.to_string();
+                                            let app = app;
+                                            let win_id = current_win.to_string();
+                                            spawn(async move {
+                                                let opts = ui::native_dialog()
+                                                    .title(title)
+                                                    .description(t(
+                                                        locale,
+                                                        "将从工作区列表中移除该条目（保留磁盘文件）。",
+                                                        "Remove this entry from the workspace list (files on disk are kept).",
+                                                    ))
+                                                    .cancel("cancel", t(locale, "取消", "Cancel"))
+                                                    .destructive("confirm", t(locale, "移除", "Remove"));
+                                                if let Ok(answer) = ui::show_native_dialog(opts).await
+                                                    && answer.action.as_deref() == Some("confirm")
+                                                {
+                                                    let _ = app.remove_workspace(
+                                                        &win_id,
+                                                        &workspace_id,
+                                                        false,
+                                                    );
+                                                }
+                                            });
                                         }
                                         _ => {}
                                     }
@@ -463,9 +524,9 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                             None
                         };
 
-                        let mut actions = Vec::new();
+                        let mut primary_actions = Vec::new();
                         if app.capabilities.supports_multi_window {
-                            actions.push(
+                            primary_actions.push(
                                 DropdownItem::new(
                                     "open-new-window",
                                     t(locale, "在新窗口中打开", "Open in New Window"),
@@ -473,32 +534,36 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                 .disabled(is_current_win),
                             );
                         }
-                        actions.push(DropdownItem::new(
+                        primary_actions.push(DropdownItem::new(
                             "details",
                             t(locale, "查看详情", "View Details"),
                         ));
-                        actions.push(
+                        primary_actions.push(
                             DropdownItem::new("edit", t(locale, "编辑工作区", "Edit Workspace"))
                                 .disabled(!editable),
                         );
-                        actions.push(
+
+                        let mut storage_actions = vec![
                             DropdownItem::new(
                                 "relocate",
                                 t(locale, "更改存储位置...", "Change Storage Location..."),
                             )
                             .disabled(!editable),
-                        );
+                        ];
                         if app.capabilities.supports_reveal_in_file_manager {
-                            actions.push(DropdownItem::new(
+                            storage_actions.push(DropdownItem::new(
                                 "reveal",
                                 t(locale, "打开所在文件夹", "Reveal in Folder"),
                             ));
                         }
-                        actions.push(
+
+                        let actions = vec![
+                            DropdownItem::section("", primary_actions),
+                            DropdownItem::section("", storage_actions),
                             DropdownItem::new("delete", t(locale, "删除工作区", "Remove Workspace"))
                                 .destructive(true)
                                 .disabled(!editable),
-                        );
+                        ];
 
                         let ws_id_press = ws_id.clone();
                         let win_id_press = win_id.clone();
@@ -826,7 +891,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                             WorkspaceSortMode::ALL.iter().copied().map(|m| {
                                 Menu::new(m.label(l))
                                     .checked(m == sort)
-                                    .on_select(move || app.workspace_sort.set(m))
+                                    .on_select(move || app.set_workspace_sort(m))
                             }),
                         ),
                         Menu::submenu(
@@ -835,7 +900,7 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                 Menu::new(m.label(l))
                                     .checked(m == sort.effective_group_mode(group))
                                     .disabled(sort.is_title_sort())
-                                    .on_select(move || app.workspace_group.set(m))
+                                    .on_select(move || app.set_workspace_group(m))
                             }),
                         ),
                     ])]
@@ -979,13 +1044,13 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                         .and_then(|s| s.parse::<usize>().ok())
                                         && let Some(&mode) = WorkspaceSortMode::ALL.get(idx)
                                     {
-                                        app.workspace_sort.set(mode);
+                                        app.set_workspace_sort(mode);
                                     } else if let Some(idx) = other
                                         .strip_prefix("group:")
                                         .and_then(|s| s.parse::<usize>().ok())
                                         && let Some(&mode) = WorkspaceGroupMode::ALL.get(idx)
                                     {
-                                        app.workspace_group.set(mode);
+                                        app.set_workspace_group(mode);
                                     }
                                 }
                             })
@@ -1142,13 +1207,13 @@ mod tests {
         assert_eq!(row.title, "研究笔记");
         assert!(row.subtitle.contains("当前工作区"));
         assert!(row.subtitle.contains("修改时间未知"));
-        assert!(
-            row.menu
-                .as_ref()
-                .unwrap()
-                .iter()
-                .any(|item| item == "查看详情")
-        );
+        let menu = row.menu.as_ref().unwrap();
+        assert_eq!(menu.len(), 3);
+        assert!(menu[0].inline);
+        assert_eq!(menu[0].items[0].id.as_str(), "details");
+        assert_eq!(menu[0].items[0].label.as_str(), "查看详情");
+        assert_eq!(menu[2].id.as_str(), "remove");
+        assert!(menu[2].destructive);
         assert_eq!(model.press("ws-current"), Some(ListAction::Select(false)));
     }
 }

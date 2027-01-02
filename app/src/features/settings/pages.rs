@@ -1197,7 +1197,7 @@ mod mobile_tests {
         let mut g = accent_section(Locale::Zh, &ThemeAccent::default());
         assert_eq!(g.rows.len(), 1);
         assert!(
-            matches!(&g.rows[0].kind, ui::ListKind::Picker(items) if items.last().unwrap()=="自定义")
+            matches!(&g.rows[0].kind, ui::ListKind::Picker(items) if items.last().unwrap().value.as_str() == "自定义")
         );
         assert_eq!(g.rows[0].swatches.len(), theme::PRESETS.len());
         g = accent_section(Locale::En, &ThemeAccent::Custom(0x654321));

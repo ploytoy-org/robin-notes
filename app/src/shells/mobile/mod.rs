@@ -301,6 +301,8 @@ fn native_document_page(app: AppState, window: String, id: String) -> impl IntoE
         .child(
             view()
                 .flex_1()
+                .bg(|| app_theme().background)
+                .px_safe_area()
                 .pb(|| {
                     let inset = nsh_components::core::element::safe_area().bottom;
                     inset.max(nsh_components::core::element::keyboard_height())
@@ -411,6 +413,7 @@ fn render_mobile_editor_page(app: AppState, window_id: String, doc_id: String) -
             .min_h(px(0.))
             .pt_safe_area()
             .pb_safe_area()
+            .px_safe_area()
             .child(
                 view()
                     .flex_row()
@@ -1715,6 +1718,8 @@ fn render_mobile_recent_tab(app: AppState, window_id: String) -> impl IntoElemen
             .flex_1()
             .flex_col()
             .bg(|| app_theme().background)
+            .pt_safe_area()
+            .px_safe_area()
             .child(
                 view()
                     .px_4()
@@ -1777,11 +1782,10 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
     view()
         .flex_1()
         .flex_col()
-        .bg(|| app_theme().background)
+        .bg(mobile_grouped_bg)
         .text_color(|| app_theme().foreground)
-        // 原生 UITabBar / Android 导航栏本身已包含底部 Home Indicator 安全区，
-        // 根容器仅保留顶部与左右安全区，避免在底栏下方叠出双倍空白；推入编辑页隐藏底栏时再自行应用 pb_safe_area。
-        .px_safe_area()
+        // 根外壳必须横向全幅铺满屏幕，由各原生导航栏、`NativeList`、`SearchBar`、`FAB` 与独立编辑页
+        // 各自处理对称的左右安全区；若在外壳叠加 `px_safe_area()`，横屏时会在屏幕边缘露出空白断层并挤压导航栈。
         // 不同页签的导航栈不能按位置复用，否则 UIKit 会把根页面替换视作推入。
         .child(view().flex_1().min_h(px(0.)).child(each(
             move || vec![app.mobile_active_tab.get()],

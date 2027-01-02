@@ -65,7 +65,7 @@ pub fn app_name(locale: Locale, dev: bool) -> &'static str {
     match (locale, dev) {
         (Locale::Zh, true) => "知更笔记-开发",
         (Locale::Zh, false) => "知更笔记",
-        (Locale::En, true) => "Robin Notes Dev",
+        (Locale::En, true) => "Robin Notes-dev",
         (Locale::En, false) => "Robin Notes",
     }
 }
@@ -84,7 +84,9 @@ mod tests {
         }
         assert_eq!(AppLanguage::ZhCn.resolve("en-US"), Locale::Zh);
         assert_eq!(AppLanguage::EnUs.resolve("zh-CN"), Locale::En);
+        assert_eq!(app_name(Locale::Zh, true), "知更笔记-开发");
         assert_eq!(app_name(Locale::Zh, false), "知更笔记");
-        assert_eq!(app_name(Locale::En, true), "Robin Notes Dev");
+        assert_eq!(app_name(Locale::En, true), "Robin Notes-dev");
+        assert_eq!(app_name(Locale::En, false), "Robin Notes");
     }
 }

@@ -1871,16 +1871,10 @@ pub fn mobile_shell(app: AppState, window_id: String) -> impl IntoElement {
                                     .pinned_tabs
                                     .iter()
                                     .map(|&tab| {
-                                        let icon = if cfg!(target_os = "ios")
-                                            && tab == MobileNavTabId::Workspaces
-                                        {
-                                            TabIcon::symbol(tab.sf_symbol())
-                                        } else {
-                                            TabIcon::svg_with_fallback(
-                                                tab.svg_markup(),
-                                                tab.sf_symbol(),
-                                            )
-                                        };
+                                        let icon = TabIcon::svg_with_fallback(
+                                            tab.svg_markup(),
+                                            tab.sf_symbol(),
+                                        );
                                         TabBarItem::new(tab.label(locale)).icon(icon)
                                     })
                                     .collect::<Vec<_>>()

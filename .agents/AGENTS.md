@@ -29,7 +29,8 @@
   - `crates/core/`（`robin-notes-core`）：可复用业务核心（工作区管理、`.robin/` 元信息、配置同步、索引搜索、历史快照、本地存储）。
   - `crates/utils/`（`robin-notes-utils`）：桌面平台文件系统与 Shell 辅助工具。
   - `platform/ios/` 与 `platform/android/`：由 `nsh-build` 维护的移动端自有工程（模板 3 / native 协议 2）。
-- 通用基础 UI、主题封装与平台原生控件统一归属独立组件库 [nsh-components](https://github.com/ploytoy-org/nsh-components)（本地同级仓库位于 `../nsh-components`）。Robin Notes 业务代码直接调用 `nsh-components` 公开 API，不在 `app/` 内重复包装通用基础组件。除非用户明确要求，不修改外部仓库。
+- 通用基础 UI、主题封装与平台原生控件统一归属独立组件库 [nsh-components](https://github.com/ploytoy-org/nsh-components)。Robin Notes 业务代码直接调用 `nsh-components` 公开 API，不在 `app/` 内重复包装通用基础组件。除非用户明确要求，不修改外部仓库。
+  - 编写或修改界面前，先查阅当前依赖版本对应的组件手册 `<nsh-components-root>/docs/agent-guide.md`；通过 `cargo metadata --format-version 1` 解析 `nsh-components` 包的 `manifest_path` 所在目录即可自动定位（同时兼容本地 `path`、Git checkout 缓存与 crates.io 安装目录，不硬编码 `../nsh-components`）。
 - 图标源文件位于 `tools/assets/icons/`（含透明纯鸟矢量 `robin_bird_dark.svg` / `robin_bird_light.svg` 与主图标 `icon.svg` / `icon.png`），变更图标后使用 `app-scripts run icon` 同步五端与默认工作区资源。
 - 不手改 `target/`、`.nsh/` 中的生成物，不手改 `platform/*/nsh/` 受管脚本及其清单，不向仓库保存签名密钥或本地 `Local.xcconfig`。
 

@@ -113,7 +113,10 @@ pub fn workspace_manager_view(
             let group_items: Vec<DropdownItem> = WorkspaceGroupMode::ALL
                 .iter()
                 .enumerate()
-                .map(|(i, mode)| DropdownItem::new(format!("group-{i}"), mode.label(locale)).checked(*mode == group))
+                .map(|(i, mode)| {
+                    DropdownItem::new(format!("group-{i}"), mode.label(locale))
+                        .checked(*mode == sort.effective_group_mode(group))
+                })
                 .collect();
 
             let mut bar = view()
@@ -192,6 +195,7 @@ pub fn workspace_manager_view(
                         .child(
                             ui::dropdown()
                                 .label(t(locale, "分组方式", "Group"))
+                                .disabled(sort.is_title_sort())
                                 .items(group_items)
                                 .on_select(move |id: &SharedString| {
                                     if let Some(idx) = id
@@ -242,15 +246,10 @@ pub fn workspace_manager_view(
         }))
         .child(
             view().flex_1().child(dynamic(move || {
-                let locale = app.locale();
-                let list = app.workspaces.get();
-                let sort = app.workspace_sort.get();
-                let group = app.workspace_group.get();
-                let sections = group_workspaces(&list, sort, group, current_ms(), locale);
-
-
                 if app.resolved_layout() == platform::ResolvedLayout::Mobile {
-                    if sections.is_empty() {
+                    let is_empty = app.workspaces.with(Vec::is_empty);
+                    if is_empty {
+                        let locale = app.locale();
                         let win_id = win_list.clone();
                         return view()
                             .p_6()
@@ -281,25 +280,29 @@ pub fn workspace_manager_view(
                             )
                             .into_element();
                     }
-                    let current_id = app
-                        .workspace_for_window(&win_list)
-                        .map(|workspace| workspace.id);
-                    let model = mobile_workspace_list_model(
-                        &sections,
-                        sort,
-                        current_id.as_deref(),
-                        &selected_ids.get_untracked(),
-                        selecting.get_untracked(),
-                        locale,
-                    );
-                    let model = signal(model);
+                    // 移动端工作区列表保持稳定挂载，通过 effect 原地更新模型，保证下拉刷新动画连续不中断。
+                    let model = signal(ListModel::default());
+                    let win_effect = win_list.clone();
                     effect(move || {
+                        let locale = app.locale();
+                        let list = app.workspaces.get();
+                        let sort = app.workspace_sort.get();
+                        let effective_group = sort.effective_group_mode(app.workspace_group.get());
+                        let sections =
+                            group_workspaces(&list, sort, effective_group, current_ms(), locale);
+                        let current_id = app
+                            .workspace_for_window(&win_effect)
+                            .map(|workspace| workspace.id);
                         let editing = selecting.get();
                         let ids = selected_ids.get();
-                        model.update(|m| {
-                            m.editing = editing;
-                            m.selected = ids.into_iter().collect();
-                        });
+                        model.set(mobile_workspace_list_model(
+                            &sections,
+                            sort,
+                            current_id.as_deref(),
+                            &ids,
+                            editing,
+                            locale,
+                        ));
                     });
                     let win_id = signal(SharedString::from(win_list.clone()));
                     return ui::native_list_with_options(
@@ -308,11 +311,19 @@ pub fn workspace_manager_view(
                             ui::NativeListOptions::default()
                                 .navigation_page()
                                 .tint_header()
+                                .on_refresh(move || async move {
+                                    crate::shells::mobile::run_pull_to_refresh(move || {
+                                        app.refresh_workspaces();
+                                    })
+                                    .await;
+                                })
                                 .on_exit_edit(move || {
                                     selecting.set(false);
                                     selected_ids.update(HashSet::clear);
                                 }),
-                            move |row_id, action| match action {
+                            move |row_id, action| {
+                                let locale = app.locale();
+                                match action {
                                 ListAction::Open | ListAction::Press => {
                                     let current_win = win_id.get_untracked();
                                     let _ = app.open_workspace_in_window(&current_win, row_id);
@@ -331,7 +342,7 @@ pub fn workspace_manager_view(
                                 }
                                 ListAction::Menu(action) => {
                                     let current_win = win_id.get_untracked();
-                                    let Some(workspace) = app.workspaces.with(|items| {
+                                    let Some(workspace) = app.workspaces.with_untracked(|items| {
                                         items.iter().find(|item| item.id == row_id).cloned()
                                     }) else { return };
                                     match action.as_str() {
@@ -371,9 +382,15 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                     }
                                 }
                                 _ => {}
-                            },
+                            }},
                         ).into_element();
                 }
+
+                let locale = app.locale();
+                let list = app.workspaces.get();
+                let sort = app.workspace_sort.get();
+                let effective_group = sort.effective_group_mode(app.workspace_group.get());
+                let sections = group_workspaces(&list, sort, effective_group, current_ms(), locale);
 
                 let is_selecting = selecting.get();
                 let checked = selected_ids.get();
@@ -816,7 +833,8 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                             t(l, "分组方式", "Group By"),
                             WorkspaceGroupMode::ALL.iter().copied().map(|m| {
                                 Menu::new(m.label(l))
-                                    .checked(m == group)
+                                    .checked(m == sort.effective_group_mode(group))
+                                    .disabled(sort.is_title_sort())
                                     .on_select(move || app.workspace_group.set(m))
                             }),
                         ),
@@ -904,11 +922,12 @@ value if value == t(locale, "删除工作区", "Remove Workspace")
                                 WorkspaceGroupMode::ALL.iter().copied().enumerate().map(
                                     |(idx, m)| {
                                         DropdownItem::new(format!("group:{idx}"), m.label(l))
-                                            .checked(m == group)
+                                            .checked(m == sort.effective_group_mode(group))
                                     },
                                 ),
                             )
-                            .single_selection(true),
+                            .single_selection(true)
+                            .disabled(sort.is_title_sort()),
                         ];
                         ui::dropdown()
                             .label(t(l, "更多操作", "More Actions"))

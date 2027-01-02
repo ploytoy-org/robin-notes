@@ -121,6 +121,16 @@ impl ExplorerSortMode {
             }
         }
     }
+
+    /// 是否为按名称排序。
+    pub const fn is_name_sort(self) -> bool {
+        matches!(self, Self::NameAsc | Self::NameDesc)
+    }
+
+    /// 名称排序时自动禁用日期分组，切回时间排序后恢复用户分组偏好。
+    pub const fn effective_grouped(self, requested_grouped: bool) -> bool {
+        requested_grouped && !self.is_name_sort()
+    }
 }
 
 /// 树形展开投影中的单行。
@@ -191,6 +201,109 @@ pub fn entry_file_name(path: &str) -> String {
     }
 }
 
+/// 面向移动端列表与名称排序的展示标题：隐藏非目录 Markdown 文件的 `.md` / `.markdown` 扩展名。
+pub fn display_entry_name(name: &str, is_dir: bool) -> &str {
+    if is_dir {
+        return name;
+    }
+    if let Some((stem, ext)) = name.rsplit_once('.')
+        && !stem.is_empty()
+        && (ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown"))
+    {
+        return stem;
+    }
+    name
+}
+
+fn name_category(name: &str) -> u8 {
+    match name.chars().next() {
+        Some(ch) if ch.is_numeric() => 1,
+        Some(ch) if ch.is_ascii_alphabetic() => 3,
+        Some(ch) if ch.is_alphabetic() => 2,
+        _ => 0,
+    }
+}
+
+fn compare_natural_lower(left: &str, right: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut l_chars = left.chars().peekable();
+    let mut r_chars = right.chars().peekable();
+
+    loop {
+        match (l_chars.peek().copied(), r_chars.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(lc), Some(rc)) if lc.is_ascii_digit() && rc.is_ascii_digit() => {
+                let mut l_digits = String::new();
+                while let Some(&c) = l_chars.peek() {
+                    if c.is_ascii_digit() {
+                        l_digits.push(c);
+                        l_chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                let mut r_digits = String::new();
+                while let Some(&c) = r_chars.peek() {
+                    if c.is_ascii_digit() {
+                        r_digits.push(c);
+                        r_chars.next();
+                    } else {
+                        break;
+                    }
+                }
+                let l_trim = l_digits.trim_start_matches('0');
+                let r_trim = r_digits.trim_start_matches('0');
+                let ord = l_trim
+                    .len()
+                    .cmp(&r_trim.len())
+                    .then_with(|| l_trim.cmp(r_trim))
+                    .then_with(|| l_digits.len().cmp(&r_digits.len()));
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(lc), Some(rc)) => {
+                l_chars.next();
+                r_chars.next();
+                if lc != rc {
+                    return lc.cmp(&rc);
+                }
+            }
+        }
+    }
+}
+
+/// 比较面向用户显示的名称（对齐 `lonanote_rn/name_sort_utils.ts`）。
+///
+/// - 分类优先级固定：符号 < 数字 < 中文及其他非 Latin 字母 < Latin（倒序仅反转分类内部顺序）；
+/// - 当一个名称是另一个名称的完整前缀时，正序优先较短名称；
+/// - 连续数字按自然数值大小比较（如 `未命名笔记 2` < `未命名笔记 10`）。
+pub fn compare_display_names(left: &str, right: &str, descending: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let group_ord = name_category(left).cmp(&name_category(right));
+    if group_ord != Ordering::Equal {
+        return group_ord;
+    }
+
+    let left_lower = left.to_lowercase();
+    let right_lower = right.to_lowercase();
+    let base_ord = if left_lower != right_lower && right_lower.starts_with(&left_lower) {
+        Ordering::Less
+    } else if left_lower != right_lower && left_lower.starts_with(&right_lower) {
+        Ordering::Greater
+    } else {
+        compare_natural_lower(&left_lower, &right_lower).then_with(|| left.cmp(right))
+    };
+
+    if descending {
+        base_ord.reverse()
+    } else {
+        base_ord
+    }
+}
+
 /// 校验新建/重命名文件名。
 pub fn validate_entry_name(raw: &str, locale: Locale) -> Result<String, String> {
     let trimmed = raw.trim();
@@ -234,9 +347,11 @@ fn sort_entries(items: &mut [ExplorerEntry], sort: ExplorerSortMode, folders_fir
         } else {
             std::cmp::Ordering::Equal
         };
+        let left_name = display_entry_name(&a.name, a.kind.is_dir());
+        let right_name = display_entry_name(&b.name, b.kind.is_dir());
         let mode_ord = match sort {
-            ExplorerSortMode::NameAsc => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-            ExplorerSortMode::NameDesc => b.name.to_lowercase().cmp(&a.name.to_lowercase()),
+            ExplorerSortMode::NameAsc => compare_display_names(left_name, right_name, false),
+            ExplorerSortMode::NameDesc => compare_display_names(left_name, right_name, true),
             ExplorerSortMode::ModifiedDesc => {
                 compare_optional_timestamps(a.modified_at, b.modified_at, true)
             }
@@ -250,7 +365,10 @@ fn sort_entries(items: &mut [ExplorerEntry], sort: ExplorerSortMode, folders_fir
                 compare_optional_timestamps(a.created_at, b.created_at, false)
             }
         };
-        folder_ord.then(mode_ord).then_with(|| a.path.cmp(&b.path))
+        folder_ord
+            .then(mode_ord)
+            .then_with(|| compare_display_names(left_name, right_name, false))
+            .then_with(|| a.path.cmp(&b.path))
     });
 }
 
@@ -422,6 +540,33 @@ impl WorkspaceFileTree {
         dirs.sort();
         dirs.insert(0, String::new());
         dirs
+    }
+
+    /// 生成新建笔记/文件夹的默认无冲突名称（对齐 `lonanote_rn`：`未命名笔记.md`、`未命名笔记 2.md`…）。
+    pub fn default_new_entry_name(&self, parent: &str, is_folder: bool, locale: Locale) -> String {
+        let parent_norm = parent.trim_matches('/');
+        let existing: std::collections::HashSet<String> = self
+            .entries
+            .values()
+            .filter(|e| e.parent == parent_norm)
+            .map(|e| e.name.to_lowercase())
+            .collect();
+        let (base, ext) = if is_folder {
+            (t(locale, "新建文件夹", "New Folder"), "")
+        } else {
+            (t(locale, "未命名笔记", "Untitled Note"), ".md")
+        };
+        let first = format!("{base}{ext}");
+        if !existing.contains(&first.to_lowercase()) {
+            return first;
+        }
+        for seq in 2..10000 {
+            let candidate = format!("{base} {seq}{ext}");
+            if !existing.contains(&candidate.to_lowercase()) {
+                return candidate;
+            }
+        }
+        format!("{base} copy{ext}")
     }
 
     /// 生成不冲突的唯一文件名（用于创建副本或避免同名覆盖）。
@@ -955,5 +1100,74 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert_eq!(created_asc, vec!["new.md", "old.md", "unknown.md"]);
+    }
+
+    #[test]
+    fn name_sort_uses_natural_numbers_prefix_order_and_ignores_md_extension() {
+        let mut tree = WorkspaceFileTree::default();
+        for name in [
+            "未命名笔记 10.md",
+            "未命名笔记 2.md",
+            "未命名笔记.md",
+            "未命名笔记 1.md",
+        ] {
+            tree.insert_entry(ExplorerEntry {
+                path: name.into(),
+                name: name.into(),
+                parent: String::new(),
+                kind: EntryKind::Markdown,
+                size_bytes: 0,
+                created_at: None,
+                modified_at: None,
+                content: None,
+            });
+        }
+        let asc: Vec<_> = tree
+            .children_of("", ExplorerSortMode::NameAsc, true)
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
+        assert_eq!(
+            asc,
+            vec![
+                "未命名笔记.md",
+                "未命名笔记 1.md",
+                "未命名笔记 2.md",
+                "未命名笔记 10.md"
+            ]
+        );
+
+        assert_eq!(display_entry_name("README.md", false), "README");
+        assert_eq!(display_entry_name("notes.MARKDOWN", false), "notes");
+        assert_eq!(display_entry_name("docs.md", true), "docs.md");
+        assert_eq!(display_entry_name("cover.png", false), "cover.png");
+        assert_eq!(display_entry_name(".md", false), ".md");
+        assert!(!ExplorerSortMode::NameAsc.effective_grouped(true));
+        assert!(ExplorerSortMode::ModifiedDesc.effective_grouped(true));
+    }
+
+    #[test]
+    fn default_new_entry_name_increments_with_space_number_like_lonanote() {
+        let mut tree = WorkspaceFileTree::default();
+        assert_eq!(
+            tree.default_new_entry_name("", false, Locale::Zh),
+            "未命名笔记.md"
+        );
+        tree.create_file("", "未命名笔记.md", String::new(), Locale::Zh)
+            .unwrap();
+        assert_eq!(
+            tree.default_new_entry_name("", false, Locale::Zh),
+            "未命名笔记 2.md"
+        );
+        tree.create_file("", "未命名笔记 2.md", String::new(), Locale::Zh)
+            .unwrap();
+        assert_eq!(
+            tree.default_new_entry_name("", false, Locale::Zh),
+            "未命名笔记 3.md"
+        );
+        assert_eq!(
+            tree.default_new_entry_name("", true, Locale::En),
+            "New Folder"
+        );
     }
 }

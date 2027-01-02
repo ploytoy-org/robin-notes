@@ -554,6 +554,16 @@ impl AppState {
         self.ensure_file_tree(workspace_id);
     }
 
+    /// 重新加载工作区列表（下拉刷新或外部变更后调用）。
+    pub fn refresh_workspaces(self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.disk_persistence
+            && let Some(list) = crate::state::workspace_state::core_bridge::list_workspaces()
+        {
+            self.workspaces.set(list);
+        }
+    }
+
     pub fn open_workspace_in_window(
         self,
         window_id: &str,

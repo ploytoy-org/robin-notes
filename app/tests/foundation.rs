@@ -96,7 +96,7 @@ fn MobileFallbackShellApp() -> impl IntoElement {
 #[test]
 fn mobile_search_round_trip_and_native_settings() {
     let mut app = start_with::<MobileFallbackShellApp>(Os::Web, Idiom::Phone, 390., 844.);
-    app.wait_for("text:README.md").unwrap();
+    app.wait_for("text:README").unwrap();
     for _ in 0..2 {
         app.press("text:搜索").unwrap();
         app.wait_for("text:替换").unwrap();

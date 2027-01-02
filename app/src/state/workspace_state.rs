@@ -5,6 +5,7 @@ use crate::state::date_utils::{
     DateGroupDirection, compare_optional_timestamps, format_timestamp_relative_at,
     group_items_by_date_at, timestamp_to_local_datetime,
 };
+use crate::state::explorer_state::compare_display_names;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -99,6 +100,20 @@ impl WorkspaceSortMode {
     /// 使用当前本地时间格式化工作区副标题相对时间。
     pub fn workspace_subtitle(self, ws: &WorkspaceSummary, locale: Locale) -> String {
         self.workspace_subtitle_at(ws, Local::now(), locale)
+    }
+
+    /// 是否为按标题排序。
+    pub const fn is_title_sort(self) -> bool {
+        matches!(self, Self::TitleAsc | Self::TitleDesc)
+    }
+
+    /// 标题排序时自动禁用分组（对齐 `lonanote_rn`），切回时间排序后恢复用户分组偏好。
+    pub const fn effective_group_mode(self, requested: WorkspaceGroupMode) -> WorkspaceGroupMode {
+        if self.is_title_sort() {
+            WorkspaceGroupMode::None
+        } else {
+            requested
+        }
     }
 }
 
@@ -289,16 +304,14 @@ pub fn sort_workspaces(items: &mut [WorkspaceSummary], sort: WorkspaceSortMode) 
             WorkspaceSortMode::CreatedAsc => {
                 compare_optional_timestamps(a.created_at, b.created_at, false)
             }
-            WorkspaceSortMode::TitleAsc => a
-                .display_name
-                .to_lowercase()
-                .cmp(&b.display_name.to_lowercase()),
-            WorkspaceSortMode::TitleDesc => b
-                .display_name
-                .to_lowercase()
-                .cmp(&a.display_name.to_lowercase()),
+            WorkspaceSortMode::TitleAsc => {
+                compare_display_names(&a.display_name, &b.display_name, false)
+            }
+            WorkspaceSortMode::TitleDesc => {
+                compare_display_names(&a.display_name, &b.display_name, true)
+            }
         };
-        ord.then_with(|| a.display_name.cmp(&b.display_name))
+        ord.then_with(|| compare_display_names(&a.display_name, &b.display_name, false))
             .then_with(|| a.id.cmp(&b.id))
     });
 }

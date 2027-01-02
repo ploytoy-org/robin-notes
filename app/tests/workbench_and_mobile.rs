@@ -130,14 +130,14 @@ fn mobile_layered_document_and_recent_tabs() {
     let mut app = start_with::<MobileExplorerTestApp>(Os::Web, Idiom::Phone, 390., 844.);
     app.wait_for("text:docs").unwrap();
     app.press("text:docs").unwrap();
-    app.wait_for("text:架构手稿.md").unwrap();
-    app.press("text:架构手稿.md").unwrap();
+    app.wait_for("text:架构手稿").unwrap();
+    app.press("text:架构手稿").unwrap();
     app.wait_for("text:‹ 返回").unwrap();
     assert!(!app.screen().shows("最近"));
     app.press("text:‹ 返回").unwrap();
-    app.wait_for("text:架构手稿.md").unwrap();
+    app.wait_for("text:架构手稿").unwrap();
     app.press("text:最近").unwrap();
-    app.wait_for("text:📄 架构手稿.md").unwrap();
+    app.wait_for("text:📄 架构手稿").unwrap();
 }
 
 #[test]

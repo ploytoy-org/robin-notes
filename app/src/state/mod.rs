@@ -25,8 +25,8 @@ pub use editor_state::{
 };
 pub use explorer_state::{
     ClipboardMode, EntryKind, ExplorerEntry, ExplorerSortMode, FileClipboard, VisibleTreeRow,
-    WorkspaceFileTree, entry_file_name, is_same_or_descendant, join_rel_path, parent_rel_path,
-    validate_entry_name,
+    WorkspaceFileTree, compare_display_names, display_entry_name, entry_file_name,
+    is_same_or_descendant, join_rel_path, parent_rel_path, validate_entry_name,
 };
 pub use layout::{ActivityBarLocation, PanelId, SidebarSide, SidebarSlot, WorkbenchLayoutState};
 pub use prefs::{
